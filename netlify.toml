@@ -1,0 +1,16 @@
+[build]
+  publish = "."
+
+# 更新がすぐ届くよう、HTMLとService Workerはキャッシュしない
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
