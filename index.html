@@ -3,16 +3,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0b12">
+<meta name="theme-color" content="#07090F">
 <title>パチ太郎 釘ナビ</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@700&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg:#0a0b12; --panel:#13141f; --panel-alt:#1a1c2a; --border:rgba(255,255,255,0.08);
-    --gold:#e8bd5a; --gold-soft:rgba(232,189,90,0.14); --red:#ff5a6a; --green:#38e08c; --blue:#6ea8ff;
-    --text:#f3f1ea; --muted:#8a8da3; --radius:16px;
+    /* パチ太郎と同じ配色 */
+    --bg:#07090F; --panel:#10141F; --panel-alt:#0C1019; --border:#1F2636; --border-strong:#2A3142;
+    --accent:#5CC8FF; --accent-soft:rgba(92,200,255,0.14);
+    --gold:#FFC94D; --gold-soft:rgba(255,201,77,0.14); --red:#FF6B82; --green:#3DE39A; --blue:#8fb1ff;
+    --red-soft:rgba(255,107,130,0.13); --green-soft:rgba(61,227,154,0.12);
+    --text:#FFFFFF; --muted:#A9B0C2; --radius:20px;
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
   html,body{margin:0; background:var(--bg); color:var(--text);}
@@ -33,7 +38,7 @@
   textarea.inp{font-size:12px; height:96px; resize:vertical;}
   .btn{background:var(--gold); color:#1a1405; border:none; border-radius:12px; padding:12px; font-weight:700; font-size:0.9rem; font-family:inherit; width:100%;}
   .btn.ghost{background:transparent; color:var(--text); border:1px solid rgba(255,255,255,0.18);}
-  .btn.red{background:transparent; color:var(--red); border:1px solid rgba(255,90,106,0.4);}
+  .btn.red{background:transparent; color:var(--red); border:1px solid rgba(255,107,130,0.4);}
   .btn.sm{padding:7px 10px; font-size:0.75rem; width:auto;}
   .muted{color:var(--muted);}
   .small{font-size:0.72rem; line-height:1.6;}
@@ -58,20 +63,20 @@
   .cday{min-height:50px; border-radius:8px; border:1px solid transparent; background:rgba(255,255,255,0.03); color:inherit; font:inherit; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:3px 0; gap:0; -webkit-tap-highlight-color:transparent;}
   .cday:disabled{opacity:0.55;}
   .cday.has{border-color:var(--border); background:rgba(255,255,255,0.06);}
-  .cday.up{background:rgba(56,224,140,0.14); border-color:rgba(56,224,140,0.5);}
-  .cday.dn{background:rgba(255,90,106,0.12); border-color:rgba(255,90,106,0.45);}
+  .cday.up{background:rgba(61,227,154,0.14); border-color:rgba(61,227,154,0.5);}
+  .cday.dn{background:rgba(255,107,130,0.12); border-color:rgba(255,107,130,0.45);}
   .cday.sel{outline:2px solid var(--gold);}
   .cdn{font-size:0.62rem; opacity:0.8;}
   .cdr{font-size:0.8rem; line-height:1.15;}
   .cdd{font-size:0.56rem; opacity:0.85;}
   .chip{display:inline-block; font-size:0.72rem; padding:3px 8px; border-radius:999px; background:rgba(255,255,255,0.06); border:1px solid var(--border); color:inherit;}
-  .chip.gold{background:rgba(232,189,90,0.2); border-color:var(--gold); color:var(--gold);}
+  .chip.gold{background:rgba(255,201,77,0.2); border-color:var(--gold); color:var(--gold);}
   .chip.ok{color:var(--green);}
   .chip.ng{color:var(--red);}
   .ctrgrid{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:6px;}
   .ctr{position:relative;}
   .ctrbtn{width:100%; min-height:72px; border-radius:12px; border:1px solid var(--border); background:var(--card2,rgba(255,255,255,0.04)); color:inherit; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:16px 2px 6px; font:inherit; -webkit-tap-highlight-color:transparent; touch-action:manipulation;}
-  .ctrbtn:active{background:rgba(232,189,90,0.22); transform:scale(0.97);}
+  .ctrbtn:active{background:rgba(255,201,77,0.22); transform:scale(0.97);}
   .ctrl{font-size:0.68rem; opacity:0.8;}
   .ctrv{font-size:1.5rem; line-height:1.1; color:var(--gold);}
   .ctrs{font-size:0.58rem; opacity:0.6;}
@@ -82,13 +87,13 @@
   .seg button.on.z{background:#2a2c3d; color:var(--text); border-color:rgba(255,255,255,0.3);}
   .seg button.on.p1{background:#1d3a2c; color:#a5f3cb;}
   .seg button.on.p2{background:#145234; color:#c9ffe3; border-color:var(--green);}
-  .pred{background:linear-gradient(135deg,rgba(232,189,90,0.13),rgba(110,168,255,0.06)); border:1px solid rgba(232,189,90,0.35);}
+  .pred{background:linear-gradient(135deg,rgba(255,201,77,0.13),rgba(110,168,255,0.06)); border:1px solid rgba(255,201,77,0.35);}
   .big{font-size:2rem; font-weight:800; color:var(--gold); line-height:1.1;}
   .big small{font-size:0.8rem; color:var(--muted); font-weight:500;}
   .kv{display:flex; justify-content:space-between; font-size:0.8rem; padding:3px 0;}
   .pos{color:var(--green);} .neg{color:var(--red);}
   .tag{display:inline-block; font-size:0.62rem; padding:2px 6px; border-radius:6px; background:var(--panel-alt); color:var(--muted); margin-left:4px;}
-  .tag.ok{background:rgba(56,224,140,0.14); color:var(--green);}
+  .tag.ok{background:rgba(61,227,154,0.14); color:var(--green);}
   .tag.gold{background:var(--gold-soft); color:var(--gold);}
   .item{padding:10px 0; border-bottom:1px solid var(--border);}
   .item:last-child{border-bottom:none;}
@@ -105,6 +110,52 @@
   details.more{margin:4px 0 10px; border-top:1px dashed var(--border); padding-top:8px;}
   details.more summary{font-size:0.78rem; color:var(--muted); padding:6px 0; cursor:pointer;}
   details.more[open] summary{margin-bottom:8px;}
+
+  /* ===== パチ太郎に合わせたデザイン ===== */
+  body{font-family:'Noto Sans JP',-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif; -webkit-font-smoothing:antialiased;}
+  #app{padding:0 14px 100px;}
+  header{padding:22px 4px 10px; align-items:center;}
+  header h1{font-weight:900; font-size:1.25rem; letter-spacing:0.02em; color:#FFFFFF;}
+  header h1 b{color:var(--accent);}
+  header span{font-size:0.7rem;}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:20px; padding:18px 16px; margin-bottom:14px;}
+  .card h2{color:var(--text); font-weight:700; font-size:0.92rem; letter-spacing:0.04em; margin:0 0 12px;}
+  .lbl{letter-spacing:0.03em; margin-bottom:6px;}
+  .inp{background:rgba(0,0,0,0.25); border:1px solid var(--border-strong); border-radius:12px; padding:11px 12px; outline:none; transition:border-color .15s, box-shadow .15s;}
+  .inp:focus{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft);}
+  ::placeholder{color:#6B7388;}
+  .btn{background:var(--accent); color:#07090F; border-radius:12px; transition:transform .1s;}
+  .btn:active{transform:scale(0.97);}
+  .btn.ghost{background:transparent; color:var(--text); border:1px solid var(--border-strong);}
+  .btn.red{background:transparent; color:var(--red); border:1px solid rgba(255,107,130,0.4);}
+  .msg{color:var(--accent);}
+  .big,.ctrv,.cdr,.mhead b[style*="1.15rem"],.rhead b[style*="1.15rem"]{font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif; letter-spacing:0.01em;}
+  .seg{gap:3px; background:rgba(0,0,0,0.25); border:1px solid var(--border-strong); border-radius:14px; padding:3px;}
+  .seg button{background:none; border:1px solid transparent; border-radius:11px; color:var(--muted);}
+  .seg button.on:not([data-nail]){background:#FFFFFF; color:#07090F; border-color:transparent;}
+  .chip{background:rgba(255,255,255,0.04); border:1px solid var(--border-strong);}
+  .chip.gold{color:#FFC94D; background:#2A2412; border-color:rgba(255,201,77,0.25);}
+  .tag{background:rgba(255,255,255,0.05); border:1px solid var(--border-strong);}
+  .tag.ok{background:var(--green-soft); border-color:rgba(61,227,154,0.25);}
+  .tag.gold{background:var(--gold-soft); border-color:rgba(255,201,77,0.25);}
+  .pred{background:var(--panel); border:1px solid rgba(92,200,255,0.35); box-shadow:inset 0 0 0 1px rgba(92,200,255,0.06);}
+  .rsub{color:var(--accent);}
+  .mcard{background:rgba(0,0,0,0.22); border:1px solid var(--border); border-radius:16px;}
+  .cday{border-radius:10px; background:rgba(255,255,255,0.025);}
+  .cday.has{background:rgba(255,255,255,0.05);}
+  .cday.up{background:var(--green-soft); border-color:rgba(61,227,154,0.3);}
+  .cday.dn{background:var(--red-soft); border-color:rgba(255,107,130,0.3);}
+  .cday.sel{outline:none; background:var(--accent); color:#07090F; border-color:transparent;}
+  .cday.sel .cdd,.cday.sel .cdn{opacity:1;}
+  .cday.sel span[style*="--gold"]{color:#07090F !important;}
+  .ctrbtn{background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:14px;}
+  .ctrbtn:active{background:var(--accent-soft);}
+  .ctrm{background:var(--panel-alt); border:1px solid var(--border-strong);}
+  nav{background:#0C1019; border-top:1px solid #1F2636; backdrop-filter:none;}
+  nav button{display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 0 10px; font-size:0.6rem; color:var(--muted);}
+  nav button .ic{display:flex; line-height:0;}
+  nav button .ic svg{width:22px; height:22px; display:block;}
+  nav button.on{color:var(--accent);}
 </style>
 <script>try{ if(/\.netlify\.app$/i.test(location.hostname)) document.documentElement.classList.add("on-netlify"); }catch(e){}</script>
 </head>
@@ -114,10 +165,10 @@
   <main id="main"></main>
 </div>
 <nav><div class="wrap">
-  <button data-tab="play"><i>🎯</i>実戦</button>
-  <button data-tab="records"><i>📒</i>記録・傾向</button>
-  <button data-tab="models"><i>🎰</i>機種・店舗</button>
-  <button data-tab="link"><i>🔗</i>パチ太郎連携</button>
+  <button data-tab="play"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg></span><span>実戦</span></button>
+  <button data-tab="records"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="M7.5 16.5l2.5-3 2.5 2 3.5-4"/></svg></span><span>記録・傾向</span></button>
+  <button data-tab="models"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><rect x="7" y="7" width="10" height="5.5" rx="1"/><path d="M8.5 16.5h1M14.5 16.5h1"/></svg></span><span>機種・店舗</span></button>
+  <button data-tab="link"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l2.8-2.8a4.5 4.5 0 0 0-6.4-6.4L11.5 6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-2.8 2.8a4.5 4.5 0 0 0 6.4 6.4l1.3-1.3"/></svg></span><span>パチ太郎連携</span></button>
 </div></nav>
 
 <script>
@@ -501,7 +552,7 @@ function hintBoxHtml(f,m){
   return `<div style="margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span class="lbl" style="margin:0">示唆・確定演出</span>${f.hintOpen?"":`<button class="btn ghost sm" id="hint_open">＋ 演出を記録</button>`}</div>
     ${hs.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${hs.map((h,i)=>`<span class="tag gold" style="font-size:0.72rem;padding:4px 7px">${h.name?esc(h.name)+"→":""}${hintLabel(h.v)} <button data-hintdel="${i}" style="background:none;border:none;color:var(--muted);padding:0 0 0 4px;font-size:0.8rem">×</button></span>`).join("")}</div>`:""}
-    ${f.hintOpen?`<div style="border:1px solid rgba(232,189,90,0.4);border-radius:12px;padding:10px">
+    ${f.hintOpen?`<div style="border:1px solid rgba(255,201,77,0.4);border-radius:12px;padding:10px">
       ${presets.length?`<span class="lbl">この機種で前に記録した演出(タップで記録)</span><div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px">${presets.map((p,i)=>`<button class="btn ghost sm" data-hintpre="${i}">${esc(p.name)}→${hintLabel(p.v)}</button>`).join("")}</div>`:""}
       <label class="field"><span class="lbl">演出名(任意・入れると次から一覧に出ます)</span><input class="inp" id="hint_name" placeholder="例 金保留、エンディング紫"></label>
       <label class="field"><span class="lbl">内容</span><select class="inp" id="hint_v">${HINT_OPTS.map(o=>`<option value="${o.v}">${o.label}</option>`).join("")}</select></label>
@@ -529,7 +580,7 @@ function setCardHtml(){
   const g=settingGuess(f), pick=num(f.setPick)||0;
   const bars = g ? g.post.map((x,i)=>`<div style="display:flex;align-items:center;gap:8px;margin:3px 0">
       <span style="width:44px;font-size:0.78rem">設定${i+1}</span>
-      <div style="flex:1;background:var(--panel-alt);border-radius:6px;height:16px;overflow:hidden"><div style="width:${Math.round(x*100)}%;height:100%;background:${i+1===g.best?"var(--gold)":"rgba(232,189,90,0.35)"}"></div></div>
+      <div style="flex:1;background:var(--panel-alt);border-radius:6px;height:16px;overflow:hidden"><div style="width:${Math.round(x*100)}%;height:100%;background:${i+1===g.best?"var(--gold)":"rgba(255,201,77,0.35)"}"></div></div>
       <span style="width:40px;text-align:right;font-size:0.78rem">${Math.round(x*100)}%</span>
       <span class="muted" style="width:56px;text-align:right;font-size:0.68rem">${g.probs[i]?"1/"+Math.round(1/g.probs[i]):"未登録"}</span></div>`).join("") : "";
   return `<h2>設定</h2>
@@ -654,7 +705,7 @@ function alertHtml(f){
   const ov=(f.overs||[]).slice(-3).reduce((a,x)=>a+x,0); if(ov>=4) notes.push("オーバー入賞が多め(止め打ちで節約)");
   if(st && st.k>=3 && st.btN>=3 && st.btPer>=2) notes.push("ぶつかりが多め(ストロークを調整)");
   if(f.chunkMode==="b" && f.ballsLeft!=null && f.ballsLeft>0 && f.ballsLeft<bpkOf(f.store)) notes.push(`持ち玉の残り 約${f.ballsLeft}発`);
-  const col={go:["rgba(56,224,140,0.16)","var(--green)"], mid:["rgba(232,189,90,0.16)","var(--gold)"], stop:["rgba(255,90,106,0.16)","var(--red)"], info:["rgba(110,168,255,0.14)","var(--blue)"]}[level];
+  const col={go:["rgba(61,227,154,0.16)","var(--green)"], mid:["rgba(255,201,77,0.16)","var(--gold)"], stop:["rgba(255,107,130,0.16)","var(--red)"], info:["rgba(110,168,255,0.14)","var(--blue)"]}[level];
   return `<div style="background:var(--bg);padding-top:6px"><div style="background:${col[0]};border:1px solid ${col[1]};border-radius:12px;padding:8px 12px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="color:${col[1]};font-size:0.95rem">${title}</b><span class="small muted">${f.modelName?esc(f.modelName):""}</span></div>
     <div class="small" style="margin-top:2px">${detail}</div>
@@ -679,6 +730,7 @@ function renderPlay(){
         : `<select class="inp" id="f_store">${storeOptions(f.store)}</select>`}
     </label>
     <label class="field"><span class="lbl">機種</span><select class="inp" id="f_model">${modelOptions(f.modelName)}</select></label>
+    ${dayTagsHtml(f, "ft")}
     <span class="lbl">ストローク(打ち出しの強さ)</span>
     <div class="seg" id="strokeSeg" style="margin-bottom:4px">${STROKES.map(([k,n])=>`<button data-stroke="${k}" class="${(f.stroke||"n")===k?"on p1":""}" style="font-size:0.7rem;padding:8px 0">${n}</button>`).join("")}</div>
     <div class="small muted" style="margin-bottom:10px">今日の打ち方として記録します。途中で変えたら、そこから先の千円に記録されます。</div>
@@ -785,7 +837,7 @@ function chunkCardHtml(){
     <div class="seg" style="margin-bottom:8px"><button data-cmode="c" class="${mode==="c"?"on z":""}">現金 千円ごと</button><button data-cmode="b" class="${mode==="b"?"on p1":""}">持ち玉 250発ごと</button></div>
     <div class="row"><input class="inp" type="number" inputmode="numeric" id="c_in" placeholder="${meter?"表示機の回転数 例 152":"例 18"}"><button class="btn" id="c_add" style="flex:0 0 28%">${meter&&base==null?"基準にする":"追加"}</button></div>
     ${f.cMsg?`<div class="msg" style="margin-top:6px">${esc(f.cMsg)}</div>`:""}
-    ${c.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:10px">${c.map((x,i)=>{ const o=normChunk(x), rr=Math.round(o.rate*10)/10; return `<span class="tag ${st&&rr===st.max?"ok":""}" style="font-size:0.75rem;padding:4px 7px;${st&&rr===st.min&&st.max!==st.min?"background:rgba(255,90,106,0.15);color:var(--red)":""}">${i+1}${o.t==="b"?"玉":""}: ${o.r}${o.f<1?`<small>(${Math.round(o.f*250)}発で)</small>`:""}</span>`; }).join("")}</div>
+    ${c.length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:10px">${c.map((x,i)=>{ const o=normChunk(x), rr=Math.round(o.rate*10)/10; return `<span class="tag ${st&&rr===st.max?"ok":""}" style="font-size:0.75rem;padding:4px 7px;${st&&rr===st.min&&st.max!==st.min?"background:rgba(255,107,130,0.15);color:var(--red)":""}">${i+1}${o.t==="b"?"玉":""}: ${o.r}${o.f<1?`<small>(${Math.round(o.f*250)}発で)</small>`:""}</span>`; }).join("")}</div>
       <div style="text-align:right;margin-top:6px"><button class="btn ghost sm" id="c_undo">最後を取り消す</button></div>`:""}
     ${st?`<div style="margin-top:6px">
       <div class="kv"><span>${nc?nc+"千円":""}${nc&&nb?"+":""}${nb?Math.round(chunkUnits(f,"b")*250)+"発":""} / 合計</span><b>${st.sum}回</b></div>
@@ -1042,7 +1094,7 @@ function evCardHtml(){
   if(f.pend){
     const opts = st==="normal" ? [["charge","チャージ","小当り"],["tan","単発","大当り"],["jitan","時短","CZ"],["kl","確変","下位"],["ku","確変","上位"]]
       : st==="jitan" ? [["kl","確変","下位"],["ku","確変","上位"]] : [["charge","チャージ","小当り"],["kl","確変","下位"],["ku","確変","上位"]];
-    body=`<div style="border:1px solid rgba(232,189,90,0.4);border-radius:12px;padding:10px;margin-bottom:8px">
+    body=`<div style="border:1px solid rgba(255,201,77,0.4);border-radius:12px;padding:10px;margin-bottom:8px">
       <div class="small" style="margin-bottom:8px"><b style="color:var(--gold)">当たり${f.pend.m!=null?`(${f.pend.m}回転)`:""}</b> の結果を選んでください</div>
       <div class="seg" style="margin-bottom:10px">${opts.map(([k,n,sub])=>`<button data-ppick="${k}" class="${f.pendPick===k?"on p1":""}" style="line-height:1.2;font-size:0.72rem">${n}<br><small style="font-weight:500;opacity:.75">${sub}</small></button>`).join("")}</div>
       ${st==="normal"?`<div id="ph_after" style="${f.pendPick==="charge"?"":"display:none"}"><span class="lbl">チャージの後</span><div class="seg" style="margin-bottom:10px">${[["","そのまま","0から"],["kl","確変へ","下位"],["ku","確変へ","上位"]].map(([k,n,sub])=>`<button data-pafter="${k}" class="${(f.pendAfter||"")===k?"on p1":""}" style="line-height:1.2;font-size:0.72rem">${n}<br><small style="font-weight:500;opacity:.75">${sub}</small></button>`).join("")}</div></div>`:""}
@@ -1109,7 +1161,7 @@ function evCardHtml(){
     else { d=`${e.m!=null?e.m+(lastM!=null?` <b>+${Math.max(0,e.m-lastM)}回</b>`:""):""}${e.rd?` ${num(e.rd)}R`:""}${e.o!=null&&e.o!==""?` ${num(e.o)}発`:(f.autoO&&f.autoO[i]!=null?` ${f.autoO[i]}発<small class="muted">(${f.autoEst&&f.autoEst[i]==="theory"?"理論値で推定":f.autoEst&&f.autoEst[i]==="split"?"按分":"自動"})</small>`:"")}${e.l?`(残${num(e.l)})`:""}${secTag(e)}`; if(e.pick!=="charge") lastM = e.pick==="tan"?0:null; else if(e.after) lastM=null; else if(lastM!=null) lastM=0; }
     const hit=e.k==="hit";
     if(hit && e.m!=null && !wasRush && (e.pick==="tan"||(e.pick==="charge"&&!e.after))) d+=` <span class="muted">→0から</span>`;
-    return `<div class="kv" data-evedit="${i}" style="cursor:pointer;background:${hit?"rgba(232,189,90,0.1)":"var(--panel-alt)"};border-radius:8px;padding:5px 10px;${f.editIdx===i?"outline:1px solid var(--gold)":""}"><span>${i+1}. ${e.k==="start"?(wasRush?"通常に戻った":i===0?"打ち始め":e.m===0?"0から再開":"再開"):evKind(e)+(e.after?"→"+(e.after==="ku"?"確変上位":"確変下位"):"")+(e.k==="k"&&e.sk&&e.sk!=="n"?` <small class="muted">${STROKE_NAME[e.sk]}</small>`:"")}</span><span>${d}</span></div>`;
+    return `<div class="kv" data-evedit="${i}" style="cursor:pointer;background:${hit?"rgba(255,201,77,0.1)":"var(--panel-alt)"};border-radius:8px;padding:5px 10px;${f.editIdx===i?"outline:1px solid var(--gold)":""}"><span>${i+1}. ${e.k==="start"?(wasRush?"通常に戻った":i===0?"打ち始め":e.m===0?"0から再開":"再開"):evKind(e)+(e.after?"→"+(e.after==="ku"?"確変上位":"確変下位"):"")+(e.k==="k"&&e.sk&&e.sk!=="n"?` <small class="muted">${STROKE_NAME[e.sk]}</small>`:"")}</span><span>${d}</span></div>`;
   }).map((h,i)=> (ev[i] && ev[i].k!=="mode" && ev[i].k!=="hold" && ev[i].k!=="card" && f.editIdx===i) ? h+evEditorHtml(ev[i],i) : h).join("");
   const sum=firstRotSum(f), cst=chunkStats(f.chunks);
   return `<h2>実戦の記録 <span class="tag ${st==="normal"?"":"ok"}">${st==="normal"?(open?"通常・打ち中":"通常"):STATE_NAME[st]}</span></h2>
@@ -1165,7 +1217,7 @@ function evEditorHtml(e,i){
       ${secEditHtml(e)}
       <label class="field"><span class="lbl">チャージの後</span>${sel("ee_after",[["","そのまま(0から)"],["kl","確変下位へ"],["ku","確変上位へ"]],e.after||"")}</label>`;
   }
-  return `<div style="border:1px solid rgba(232,189,90,0.4);border-radius:10px;padding:10px;margin:2px 0 6px">
+  return `<div style="border:1px solid rgba(255,201,77,0.4);border-radius:10px;padding:10px;margin:2px 0 6px">
     ${fields}
     <div class="row">${e.k!=="mode"?`<button class="btn" id="ee_save">保存</button>`:""}<button class="btn red" id="ee_del">${state.delId==="ev"+i?"本当に削除":"削除"}</button><button class="btn ghost" id="ee_close">閉じる</button></div>
   </div>`;
@@ -1542,7 +1594,7 @@ function saveRecord(){
     ev:(f.ev||[]).slice(),
     rotations:rot, rotStart:(f.rotStart===""||f.rotStart==null)?null:num(f.rotStart), rotEnd:(f.rotEnd===""||f.rotEnd==null)?null:num(f.rotEnd),
     carry:num(f.carry), strokes:strokeStats(f.chunks), stroke:f.stroke||"n",
-    holdsKeep:(f.holds||[]).slice(), holds:(f.holdsMax||[]).slice(), overs:(f.overs||[]).slice(), stageIn:num(f.stIn), stageRot:num(f.stRot), holdOut:num(f.hzN), holdOutRot:num(f.hzRot), ...(()=>{ const st=chunkStats(f.chunks); return st&&st.btN ? {bump:st.btSum, bumpUnits:Math.round(st.btUnits*100)/100} : {bump:null, bumpUnits:null}; })(), senbare:f.senbare||0, sbHits:f.sbHits||0, secN:f.secN||0, rushes:(f.rushes||[]).slice(), rTrack:(f.rTrack||[]).map(x=>({R:x.R,G:x.G,n:x.n,theory:x.theory,loss:x.loss})), rushRR:(f.ev||[]).filter(e=>e.k==="start"&&e.rr).reduce((a,e)=>a+num(e.rr),0),
+    holdsKeep:(f.holds||[]).slice(), holds:(f.holdsMax||[]).slice(), overs:(f.overs||[]).slice(), tags:(f.tags||[]).slice(), stageIn:num(f.stIn), stageRot:num(f.stRot), holdOut:num(f.hzN), holdOutRot:num(f.hzRot), ...(()=>{ const st=chunkStats(f.chunks); return st&&st.btN ? {bump:st.btSum, bumpUnits:Math.round(st.btUnits*100)/100} : {bump:null, bumpUnits:null}; })(), senbare:f.senbare||0, sbHits:f.sbHits||0, secN:f.secN||0, rushes:(f.rushes||[]).slice(), rTrack:(f.rTrack||[]).map(x=>({R:x.R,G:x.G,n:x.n,theory:x.theory,loss:x.loss})), rushRR:(f.ev||[]).filter(e=>e.k==="start"&&e.rr).reduce((a,e)=>a+num(e.rr),0),
     leftS:(f.ev||[]).filter(e=>e.k==="hit" && e.t==="s" && e.m!=null && e.l!=null && e.l!=="").reduce((a,e)=>a+num(e.l),0),
     hints:(f.hints||[]).slice(), setPick:num(f.setPick)||0, setGuess:(()=>{ const g=settingGuess(f); return g?{best:g.best, pct:Math.round(g.post[g.best-1]*100), n:g.n, k:g.k}:null; })(),
     firstRots:(f.firstRots||[]).slice(), segs:(f.segs||[]).slice(), payoutTotal:f.payoutTotal===""||f.payoutTotal==null?null:num(f.payoutTotal),
@@ -1566,7 +1618,7 @@ function saveRecord(){
 
 // 保存した記録の修正(日付・店舗・台番・機種・メモ)
 function recEditorHtml(r){
-  return `<div style="border:1px solid rgba(232,189,90,0.4);border-radius:10px;padding:10px;margin-top:8px">
+  return `<div style="border:1px solid rgba(255,201,77,0.4);border-radius:10px;padding:10px;margin-top:8px">
     <div class="row"><label class="field"><span class="lbl">日付</span><input class="inp" type="date" id="re_date" value="${esc(r.date)}"></label>
       <label class="field"><span class="lbl">台番</span><input class="inp" id="re_dai" value="${esc(r.dai||"")}"></label></div>
     <label class="field"><span class="lbl">店舗</span><select class="inp" id="re_store">${state.stores.map(s=>`<option ${s.name===r.store?"selected":""} value="${esc(s.name)}">${esc(s.name)}</option>`).join("")}${r.store&&!state.stores.some(s=>s.name===r.store)?`<option selected value="${esc(r.store)}">${esc(r.store)}</option>`:""}</select></label>
@@ -1661,6 +1713,7 @@ function renderRecords(){
       ${p&&p.slope?`<div class="kv"><span>釘スコア+1あたり</span><b class="pos">+${f1(p.slope)}回</b></div>`:""}
       ${m?`<div class="kv"><span>ボーダー(現金/持ち玉)</span><b>${f1(m.borderCash)} / ${f1(m.borderStock)}</b></div>`:""}
       ${list.length>=3?subHead("釘・挙動の効き(1段階良いと上がる回転率)")+stripBox(itemTrendHtml(name, list)):`<div class="small muted" style="margin-top:6px">釘の効きは、記録が3件以上たまると出ます。</div>`}
+      ${(()=>{ const h=spCompareHtml(spCompare(byModel[name])); return h?subHead("特定日・イベントと通常日")+h:""; })()}
       ${beh?subHead("挙動")+beh:""}
       ${sen?subHead("先バレ")+sen:""}
       ${rush?subHead("確変・時短中の当たり")+rush:""}
@@ -1673,12 +1726,15 @@ function renderRecords(){
   return `
   ${filterBar}
   <div class="card"><h2>機種別の傾向 <span class="tag">タップで開く</span></h2>${modelRows||`<div class="small muted">まだ記録がありません。</div>`}</div>
+  ${(()=>{ const bySt={}; recsM.forEach(r=>{ (bySt[r.store]=bySt[r.store]||[]).push(r); });
+    const rows=Object.keys(bySt).map(st=>{ const c=spCompare(bySt[st]); return c.sp.n?`<div class="item"><b>${esc(st)}</b>${(()=>{ const x=state.stores.find(z=>z.name===st); return x&&(x.special||[]).length?`<div class="small muted">${x.special.map(ruleLabel).map(esc).join("・")}</div>`:""; })()}${spCompareHtml(c)}</div>`:""; }).join("");
+    return rows?`<div class="card"><h2>店舗の特定日・イベント${flt?`(${esc(flt)})`:""}</h2>${rows}</div>`:""; })()}
   ${calendarHtml(recsM)}
   ${!state.records.length?"":!day?`<div class="small muted" style="text-align:center;margin:-4px 0 12px">カレンダーの日付をタップすると、その日の記録が出ます。</div>`:`<div class="card"><h2>${esc(Number(day.slice(5,7)))}月${esc(Number(day.slice(8)))}日の記録(${recs.length}件)</h2>`}
     ${recs.map(r=>{ const b=recBorder(r), open=!!state.recOpen[r.id]||state.recEdit===r.id;
       return `<div class="rrow ${open?"open":""}">
       <button class="rhead" data-recopen="${esc(r.id)}">
-        <span style="text-align:left;min-width:0"><span class="small muted">${esc(r.date)}・${esc(r.store)}${r.dai?" "+esc(r.dai)+"番":""}</span><br><b>${esc(r.modelName)}</b></span>
+        <span style="text-align:left;min-width:0"><span class="small muted">${esc(r.date)}・${esc(r.store)}${r.dai?" "+esc(r.dai)+"番":""}</span><br><b>${esc(r.modelName)}</b>${isSpecial(r)?` <span style="color:var(--gold);font-size:0.75rem">★${flagsOf(r).map(esc).join("・")}</span>`:""}</span>
         <span style="text-align:right;flex:none"><b style="font-size:1.15rem;color:var(--gold)">${r.rotRate>0?f1(r.rotRate):"−"}</b><span class="small muted">回</span> ${diffTag(r.rotRate,b)}<br><span class="small muted">${num(r.rotations)}回転${r.hitCount?`・大当り${r.hitCount}`:""} ${open?"▲":"▼"}</span></span>
       </button>
       ${!open?"":`<div class="rbody">
@@ -1690,6 +1746,8 @@ function renderRecords(){
           if((r.holdsKeep||[]).length) c.push(`常にある保留 平均${f1(r.holdsKeep.reduce((a,b)=>a+b,0)/r.holdsKeep.length)}個`); if((r.overs||[]).length) c.push(`オーバー ${r.overs.reduce((a,b)=>a+b,0)}個`);
           if(r.bump!=null) c.push(`ぶつかり ${r.bump}回`); if(r.senbare) c.push(`先バレ ${r.senbare}回(当たり${r.sbHits||0})`);
           return c.length?subHead("挙動")+`<div class="chips">${c.map(x=>`<span class="chip">${x}</span>`).join("")}</div>`:""; })()}
+        ${subHead("この日のフラグ")}
+        <div class="chips">${specialOf(r.store,r.date).map(x=>`<span class="chip gold">${esc(x)}</span>`).join("")}${DAY_TAGS.map(t=>`<button class="chip ${(r.tags||[]).includes(t)?"gold":""}" data-rt="${esc(r.id)}|${t}" style="font:inherit;font-size:0.72rem">${(r.tags||[]).includes(t)?"✓ ":""}${t}</button>`).join("")}</div>
         ${subHead("釘の評価")}
         <div class="chips">${activeNails(r.modelName).map(n=>{ const v=num(r.nails&&r.nails[n.k]); return `<span class="chip ${v>0?"ok":v<0?"ng":""}">${n.name} ${VAL_LABEL[String(v)]}</span>`; }).join("")}</div>
         ${r.score!=null&&isFinite(num(r.score))?`<div class="small muted" style="margin-top:4px">釘スコア ${num(r.score)>0?"+":""}${f1(num(r.score))}</div>`:""}
@@ -1714,9 +1772,9 @@ function calendarHtml(rs){
       const ds2=list.map(r=>{ const b=recBorder(r); return b&&r.rotRate>0?{w:recThousands(r)||1, d:r.rotRate-b}:null; }).filter(Boolean);
       if(ds2.length){ const W=ds2.reduce((a,x)=>a+x.w,0); diff=ds2.reduce((a,x)=>a+x.w*x.d,0)/W; mDiffW+=W; mDiff+=diff*W; }
       mRot+=R; mK+=K; }
-    const cls=diff==null?"":diff>=0?"up":"dn", sel=state.recDay===ds, isToday=ds===today();
+    const cls=diff==null?"":diff>=0?"up":"dn", sel=state.recDay===ds, isToday=ds===today(), star=list.some(isSpecial);
     return `<button class="cday ${list.length?"has":""} ${cls} ${sel?"sel":""}" ${list.length?`data-recday="${ds}"`:"disabled"}>
-      <span class="cdn" style="${isToday?"color:var(--gold);font-weight:700":""}">${d}</span>
+      <span class="cdn" style="${isToday?"color:var(--gold);font-weight:700":""}">${d}${star?`<span style="color:var(--gold)">★</span>`:""}</span>
       ${list.length?`<b class="cdr">${rate!=null?f1(rate):"−"}</b><span class="cdd">${diff!=null?(diff>=0?"+":"")+f1(diff):list.length+"件"}</span>`:""}
     </button>`;
   };
@@ -1730,9 +1788,188 @@ function calendarHtml(rs){
       <button class="btn ghost sm" data-calm="${fm(next)}" style="flex:none;width:44px">›</button>
     </div>
     <div class="cgrid">${["日","月","火","水","木","金","土"].map((w,i)=>`<div class="cw" style="${i===0?"color:var(--red)":i===6?"color:var(--blue)":""}">${w}</div>`).join("")}${cells.join("")}</div>
-    <div class="small muted" style="margin-top:8px">${nDays?`${nDays}日・平均回転率 ${mK>0?f1(mRot/mK):"−"}回${mDiffW>0?`・ボーダーとの差 <b class="${mDiff/mDiffW>=0?"pos":"neg"}">${mDiff/mDiffW>=0?"+":""}${f1(mDiff/mDiffW)}</b>`:""}`:"この月の記録はありません"}。マスの数字は回転率、下はボーダーとの差。</div>
+    <div class="small muted" style="margin-top:8px">${nDays?`${nDays}日・平均回転率 ${mK>0?f1(mRot/mK):"−"}回${mDiffW>0?`・ボーダーとの差 <b class="${mDiff/mDiffW>=0?"pos":"neg"}">${mDiff/mDiffW>=0?"+":""}${f1(mDiff/mDiffW)}</b>`:""}`:"この月の記録はありません"}。マスの数字は回転率、下はボーダーとの差。★は特定日・イベント。</div>
   </div>`;
 }
+// ===== 特定日・イベントのフラグ =====
+// 店舗のルール: digit=毎月◯のつく日 / day=毎月◯日 / zoro=日がゾロ目(11・22日) / mdzoro=月日ゾロ目 / wd=毎週◯曜日 / md=毎年◯月◯日(周年など)
+const WD=["日","月","火","水","木","金","土"];
+const DAY_TAGS=["新台入替","リニューアル","取材","その他"];
+function ruleLabel(r){ return r.label || (r.t==="digit"?`${r.d}のつく日`:r.t==="day"?`毎月${r.d}日`:r.t==="zoro"?"ゾロ目(11・22日)":r.t==="mdzoro"?"月日ゾロ目(2/2・2/22など)":r.t==="wd"?`毎週${WD[r.d]}曜`:r.t==="md"?`${r.m}/${r.d}`:"特定日"); }
+function ruleHit(r, ds){
+  if(!ds) return false; const [Y,M,D]=ds.split("-").map(Number); if(!D) return false;
+  if(r.t==="digit") return String(D).includes(String(r.d));
+  if(r.t==="day") return D===num(r.d);
+  if(r.t==="zoro") return D===11||D===22;
+  if(r.t==="mdzoro") return M===D || (M===11&&D===11) || (M===12&&D===12) || (D===num(String(M)+String(M)));
+  if(r.t==="wd") return new Date(Y,M-1,D).getDay()===num(r.d);
+  if(r.t==="md") return M===num(r.m) && D===num(r.d);
+  return false;
+}
+// その日(店舗)の特定日の名前一覧
+function specialOf(store, ds){ const st=state.stores.find(x=>x.name===store); return ((st&&st.special)||[]).filter(r=>ruleHit(r,ds)).map(ruleLabel); }
+// 記録・下書きのフラグ: 店舗ルール + 手入力タグ
+function flagsOf(r){ return specialOf(r.store, r.date).concat(r.tags||[]); }
+function isSpecial(r){ return flagsOf(r).length>0; }
+function dayTagsHtml(f, mode){
+  const sp=specialOf(f.store, f.date), tags=f.tags||[];
+  return `<div style="margin:-2px 0 10px">
+    <span class="lbl">この日のフラグ${sp.length?`(店舗の特定日:<b style="color:var(--gold)">${sp.map(esc).join("・")}</b>)`:""}</span>
+    <div class="chips" style="margin-top:4px">${DAY_TAGS.map(t=>`<button class="chip ${tags.includes(t)?"gold":""}" data-${mode}="${t}" style="font:inherit;font-size:0.75rem">${tags.includes(t)?"✓ ":""}${t}</button>`).join("")}</div>
+    ${!sp.length&&f.store?`<div class="small muted" style="margin-top:4px">店舗の特定日(7のつく日など)は、機種・店舗タブの店舗の編集で登録すると自動で付きます。</div>`:""}
+  </div>`;
+}
+function specialEditHtml(stf){
+  const L=stf.special||[], a=state.spAdd||{t:"digit"};
+  const needD=["digit","day","wd","md"].includes(a.t);
+  return `<div style="margin-bottom:12px"><span class="lbl">特定日(打った日が当てはまると、記録に自動でフラグが付きます)</span>
+    <div class="chips" style="margin:4px 0 6px">${L.map((r,i)=>`<span class="chip gold">${esc(ruleLabel(r))} <button data-spdel="${i}" style="background:none;border:none;color:inherit;font:inherit;padding:0 0 0 4px">×</button></span>`).join("")||`<span class="small muted">未登録</span>`}</div>
+    <div class="row" style="gap:4px;align-items:flex-end">
+      <select class="inp" id="sp_t" style="flex:1.4">${[["digit","◯のつく日"],["day","毎月◯日"],["zoro","ゾロ目(11・22日)"],["mdzoro","月日ゾロ目(2/2・2/22)"],["wd","毎週◯曜日"],["md","毎年◯月◯日(周年など)"]].map(([k,l])=>`<option value="${k}" ${a.t===k?"selected":""}>${l}</option>`).join("")}</select>
+      ${a.t==="md"?`<input class="inp" type="number" inputmode="numeric" id="sp_m" placeholder="月" value="${esc(a.m||"")}" style="flex:0.6">`:""}
+      ${a.t==="wd"?`<select class="inp" id="sp_d" style="flex:0.7">${WD.map((w,i)=>`<option value="${i}" ${String(a.d)===String(i)?"selected":""}>${w}</option>`).join("")}</select>`:needD?`<input class="inp" type="number" inputmode="numeric" id="sp_d" placeholder="${a.t==="digit"?"7":"日"}" value="${esc(a.d||"")}" style="flex:0.6">`:""}
+      <button class="btn ghost sm" data-spadd="1" style="flex:none">追加</button>
+    </div>
+    <input class="inp" id="sp_label" placeholder="名前(任意。例:周年・旧イベ日)" value="${esc(a.label||"")}" style="margin-top:4px">
+  </div>`;
+}
+// 特定日と通常日の比較(回転率は 総回転数÷総投資千円、ボーダーとの差は投資で重み付け)
+function spCompare(rs){
+  const g={sp:{R:0,K:0,n:0,dW:0,d:0}, no:{R:0,K:0,n:0,dW:0,d:0}};
+  rs.filter(r=>r.rotRate>0).forEach(r=>{ const x=isSpecial(r)?g.sp:g.no, K=recThousands(r); x.R+=num(r.rotations); x.K+=K; x.n++; const b=recBorder(r); if(b){ x.dW+=K||1; x.d+=(r.rotRate-b)*(K||1); } });
+  const fm=x=>({n:x.n, rate:x.K>0?x.R/x.K:null, diff:x.dW>0?x.d/x.dW:null});
+  return {sp:fm(g.sp), no:fm(g.no)};
+}
+function spCompareHtml(c){
+  if(!c.sp.n) return "";
+  const line=(t,x)=>`<div class="kv"><span>${t} <small class="muted">${x.n}件</small></span><b>${x.rate!=null?f1(x.rate)+"回":"−"} ${x.diff!=null?`<span class="${x.diff>=0?"pos":"neg"}" style="font-size:0.75rem">${x.diff>=0?"+":""}${f1(x.diff)}</span>`:""}</b></div>`;
+  const d=c.sp.rate!=null&&c.no.rate!=null?c.sp.rate-c.no.rate:null;
+  return line("特定日・イベント",c.sp)+line("通常日",c.no)+(d!=null?`<div class="kv"><span>特定日の差</span><b class="${d>=0?"pos":"neg"}">${d>=0?"+":""}${f1(d)}回</b></div>`:"")+`<div class="small muted">右の小さい数字はボーダーとの差。件数が少ないうちは参考程度に。</div>`;
+}
+document.addEventListener("click", e=>{
+  const t=e.target.closest?e.target.closest("[data-ft],[data-rt],[data-spdel],[data-spadd]"):null; if(!t) return;
+  if(t.dataset.ft!=null){ const f=state.form; f.tags=f.tags||[]; f.tags=f.tags.includes(t.dataset.ft)?f.tags.filter(x=>x!==t.dataset.ft):f.tags.concat(t.dataset.ft); saveDraft(); }
+  else if(t.dataset.rt!=null){ const [id,tag]=t.dataset.rt.split("|"); const r=state.records.find(x=>x.id===id); if(r){ r.tags=r.tags||[]; r.tags=r.tags.includes(tag)?r.tags.filter(x=>x!==tag):r.tags.concat(tag); r.exported=false; saveAll(); } }
+  else if(t.dataset.spdel!=null){ const stf=state.stf; if(stf){ stf.special=(stf.special||[]).filter((_,i)=>i!==+t.dataset.spdel); } }
+  else if(t.dataset.spadd!=null){ const stf=state.stf; if(!stf) return; const a=state.spAdd||{t:"digit"};
+    const g=id=>{ const el=document.getElementById(id); return el?el.value:""; };
+    const r={t:g("sp_t")||a.t}; const d=g("sp_d"), m=g("sp_m"), label=g("sp_label").trim();
+    if(["digit","day","wd","md"].includes(r.t)){ if(d===""){ return; } r.d=num(d); }
+    if(r.t==="md"){ if(m===""){ return; } r.m=num(m); }
+    if(label) r.label=label;
+    stf.special=(stf.special||[]).concat(r); state.spAdd={t:r.t}; }
+  const y=window.scrollY; render(); window.scrollTo(0,y);
+});
+document.addEventListener("change", e=>{ if(e.target.id==="sp_t"){ state.spAdd={t:e.target.value}; const y=window.scrollY; render(); window.scrollTo(0,y); } });
+
+// ===== 機種コードの読み込み(KNAV-M1:長いコード / KN2:短いコード) =====
+const KN2_RATES=["4.3","4","3.5","3.3","3","2.5"];
+function parseKN2(text){
+  const out=[];
+  const n=v=>{if(v===undefined||v===null||v==="")return null;const x=Number(v);return isFinite(x)?x:null};
+  for(const p of String(text).split(/(?=KN2S?:)/)){
+    const m=p.match(/^KN2(S?):([^\n]*)/);if(!m)continue;
+    const line=m[2],bar=line.indexOf("|");if(bar<0)continue;
+    const name=line.slice(0,bar).trim();if(!name)continue;
+    const f=(line.slice(bar+1).trim().split(/\s/)[0]||"").split("|");
+    if(m[1]==="S"){const r=(f[0]||"").split("/");out.push({kind:"slot",name,rates:[0,1,2,3,4,5].map(i=>{const x=n(r[i]);return x>0?x:null})})}
+    else{
+      const borders={};
+      for(const seg of f.slice(1)){const q=seg.match(/^([\d.]+)=([^/]*)(?:\/(.*))?$/);if(!q||!KN2_RATES.includes(q[1]))continue;const mo=n(q[2]),ca=n(q[3]);if(mo!=null||ca!=null)borders[q[1]]={mochi:mo,cash:ca}}
+      out.push({kind:"pachi",name,avgPayout:n(f[0])||0,borders});
+    }
+  }
+  return out;
+}
+function b64urlToText(b){ b=b.replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4) b+="="; const bin=atob(b); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return new TextDecoder("utf-8").decode(u); }
+// 貼り付けた文字から機種リストを作る。長いコードが壊れていたら null(何も変更しない)
+function parseMachineCodes(text){
+  const list=[]; const longs=String(text).match(/KNAV-M1:[A-Za-z0-9_-]+/g)||[];
+  for(const c of longs){
+    let o; try{ o=JSON.parse(b64urlToText(c.slice(8))); }catch(_){ return null; }
+    if(!o || o.v!==1 || !Array.isArray(o.m)) return null;
+    o.m.forEach(x=>{ if(x&&x.name) list.push(Object.assign({kind:"pachi"},x)); });
+  }
+  list.push(...parseKN2(text));
+  return list;
+}
+function mcBorder(x, rate){ const b=x.borders&&x.borders[rate]; if(!b) return null; const mo=b.mochi==null?null:num(b.mochi), ca=b.cash==null?null:num(b.cash); if(mo==null&&ca==null) return null; return {stock: mo!=null?mo:ca, cash: ca!=null?ca:mo, mo, ca}; }
+function mcodeHtml(){
+  const mc=state.mc||{};
+  if(!mc.open) return `<button class="btn ghost" data-mc="open" style="margin-top:8px">📥 機種コードで追加</button>`;
+  const items=mc.items||[];
+  return `<div style="margin-top:10px;padding:10px;border:1px solid var(--gold);border-radius:12px">
+    <div style="font-weight:700;margin-bottom:6px">機種コードで追加</div>
+    <textarea class="inp" id="mc_text" placeholder="KN2:機種名|… や KNAV-M1:… を貼り付け(配布文ごとでもOK)" style="height:90px">${esc(mc.text||"")}</textarea>
+    <div class="row" style="margin-top:6px"><button class="btn ghost sm" data-mc="close" style="flex:0 0 30%">閉じる</button><button class="btn sm" data-mc="read">読み込む</button></div>
+    ${mc.err?`<div class="small" style="color:var(--red);margin-top:6px">${esc(mc.err)}</div>`:""}
+    ${mc.msg?`<div class="small" style="color:var(--green);margin-top:6px">${esc(mc.msg)}</div>`:""}
+    ${items.length||mc.slotN?`<div style="margin-top:10px">
+      ${mc.slotN?`<div class="small muted" style="margin-bottom:6px">スロット${mc.slotN}機種は対象外(パチ太郎用)です。</div>`:""}
+      ${items.length?`<label class="field"><span class="lbl">登録に使うボーダー(貸玉料金)</span><select class="inp" id="mc_rate">${KN2_RATES.map(r=>`<option value="${r}" ${mc.rate===r?"selected":""}>${r}円</option>`).join("")}</select></label>
+      <div class="small muted" style="margin:-4px 0 8px">釘ナビは1機種に現金・持ち玉ボーダーを1組持ちます。選んだ貸玉料金のボーダーを入れます(コードにある全部の貸玉料金のボーダーも一緒に保存します)。</div>`:""}
+      ${items.map((x,i)=>{ const dup=state.models.some(m=>m.name===x.name), b=mcBorder(x,mc.rate||"4");
+        const rates=KN2_RATES.filter(r=>mcBorder(x,r));
+        return `<div class="item" style="${x.sel?"":"opacity:0.55"}">
+          <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" data-mcsel="${i}" ${x.sel?"checked":""} style="margin-top:4px;width:20px;height:20px">
+          <span style="flex:1;min-width:0"><b>${esc(x.name)}</b>${dup?` <span class="tag">登録済み</span>`:""}<br>
+            <span class="small muted">${[x.maker,x.type,x.prob].filter(Boolean).map(esc).join("・")}${x.avgPayout?`${x.maker||x.type||x.prob?"・":""}期待出玉${num(x.avgPayout)}発`:""}</span>
+            <div class="small" style="margin-top:2px">${rates.length?rates.map(r=>{ const q=mcBorder(x,r); return `<span style="${r===(mc.rate||"4")?"color:var(--gold);font-weight:700":"opacity:0.8"}">${r}円 現金${q.ca!=null?f1(q.ca):"−"}/持ち玉${q.mo!=null?f1(q.mo):"−"}</span>`; }).join("　"):`<span class="muted">ボーダーなし</span>`}</div>
+            ${!b?`<div class="small" style="color:var(--red)">${esc(mc.rate||"4")}円のボーダーが無いので、ボーダーは空欄で登録します</div>`:""}
+            ${x.memo?`<div class="small muted">メモ:${esc(x.memo)}</div>`:""}
+          </span></label>
+          ${dup&&x.sel?`<div class="seg" style="margin-top:6px">${[["over","上書き"],["rename","別名で追加"],["skip","スキップ"]].map(([k,l])=>`<button data-mcdup="${i}" data-v="${k}" class="${(x.dup||"")===k?"on p1":""}" style="padding:6px 0">${l}</button>`).join("")}</div>
+            ${x.dup==="rename"?`<input class="inp" data-mcname="${i}" value="${esc(x.newName||"")}" style="margin-top:6px" placeholder="新しい機種名">`:""}
+            ${!x.dup?`<div class="small" style="color:var(--red);margin-top:4px">同じ名前の機種があります。どうするか選んでください。</div>`:""}`:""}
+        </div>`; }).join("")}
+      ${items.length?`<button class="btn" data-mc="save" style="margin-top:8px">登録する(${items.filter(x=>x.sel).length}機種)</button>`:""}
+    </div>`:""}
+  </div>`;
+}
+function mcSave(){
+  const mc=state.mc, rate=mc.rate||"4"; let add=0, over=0, skip=0;
+  const sel=mc.items.filter(x=>x.sel);
+  const need=sel.find(x=>state.models.some(m=>m.name===x.name) && !x.dup);
+  if(need){ mc.err=`「${need.name}」は登録済みです。上書き/別名で追加/スキップを選んでください。`; return; }
+  const bad=sel.find(x=>x.dup==="rename" && (!String(x.newName||"").trim() || state.models.some(m=>m.name===String(x.newName).trim())));
+  if(bad){ mc.err=`「${bad.name}」の新しい機種名が空か、すでに使われています。`; return; }
+  sel.forEach(x=>{
+    const b=mcBorder(x,rate);
+    const data={borderCash:b?b.cash:null, borderStock:b?b.stock:null, avgPayout:num(x.avgPayout)||null, maker:x.maker||"", type:x.type||"", prob:x.prob||"", memo:x.memo||"", borders:x.borders||{}};
+    const ex=state.models.find(m=>m.name===x.name);
+    if(ex && x.dup==="skip"){ skip++; return; }
+    if(ex && x.dup==="over"){ Object.assign(ex,data); over++; return; }
+    const name = ex ? String(x.newName).trim() : x.name;
+    state.models.push(Object.assign({id:"m_"+Date.now()+"_"+Math.random().toString(36).slice(2,6), name}, data)); add++;
+  });
+  saveAll(); recomputeRates && recomputeRates();
+  state.mc={open:true, text:"", items:[], msg:`追加${add}・上書き${over}・スキップ${skip}で登録しました。`};
+}
+document.addEventListener("click", e=>{
+  const t=e.target.closest?e.target.closest("[data-mc],[data-mcdup],[data-mcsel]"):null; if(!t) return;
+  const mc=state.mc=state.mc||{};
+  if(t.dataset.mcsel!=null){ const x=mc.items[+t.dataset.mcsel]; if(x){ x.sel=t.checked; } }
+  else if(t.dataset.mcdup!=null){ const x=mc.items[+t.dataset.mcdup]; if(x){ x.dup=t.dataset.v; if(x.dup==="rename"&&!x.newName) x.newName=x.name+"(新)"; } mc.err=""; }
+  else if(t.dataset.mc==="open"){ state.mc={open:true, text:"", items:[], rate:"4"}; }
+  else if(t.dataset.mc==="close"){ state.mc={}; }
+  else if(t.dataset.mc==="read"){
+    mc.err=""; mc.msg=""; mc.items=[]; mc.slotN=0;
+    const list=parseMachineCodes(mc.text||"");
+    if(list===null){ mc.err="コードが正しくありません"; }
+    else { const pachi=list.filter(x=>x.kind!=="slot"); mc.slotN=list.length-pachi.length; mc.items=pachi.map(x=>Object.assign({},x,{sel:true}));
+      if(!list.length) mc.err="機種コードが見つかりませんでした"; }
+    mc.rate=mc.rate||"4";
+  }
+  else if(t.dataset.mc==="save"){ mc.err=""; mcSave(); }
+  const y=window.scrollY; render(); window.scrollTo(0,y);
+});
+document.addEventListener("input", e=>{
+  const t=e.target; if(!state.mc) return;
+  if(t.id==="mc_text") state.mc.text=t.value;
+  else if(t.dataset&&t.dataset.mcname!=null){ const x=state.mc.items[+t.dataset.mcname]; if(x) x.newName=t.value; }
+});
+document.addEventListener("change", e=>{ if(e.target.id==="mc_rate" && state.mc){ state.mc.rate=e.target.value; const y=window.scrollY; render(); window.scrollTo(0,y); } });
+
 // 記録・傾向タブ: 開く/閉じる・機種の絞り込み
 document.addEventListener("click", e=>{
   const t=e.target.closest?e.target.closest("[data-mexp],[data-recopen],[data-recfilter],[data-recday],[data-calm]"):null; if(!t) return;
@@ -1804,6 +2041,7 @@ function renderModels(){
 
       <div class="row">${mf.id?`<button class="btn red" id="mf_del">${state.delId===mf.id?"本当に削除":"削除"}</button>`:""}<button class="btn ghost" id="mf_cancel">閉じる</button><button class="btn" id="mf_save">保存</button></div>
     </div>`:`<button class="btn ghost" id="mf_new" style="margin-top:10px">+ 機種を追加</button>`}
+    ${mcodeHtml()}
   </div>
   <div class="card"><h2>店舗</h2>
     ${state.stores.map(s=>`<div class="item" style="display:flex;justify-content:space-between;align-items:center">
@@ -1816,6 +2054,7 @@ function renderModels(){
         <option value="model" ${stf.evRule!=="rate"?"selected":""}>標準(現金は機種の現金ボーダー・玉は持ち玉ボーダー)</option>
         <option value="rate" ${stf.evRule==="rate"?"selected":""}>貸出・換金から計算(等価ボーダーだけ使う)</option></select></label>
       <div class="small muted" style="margin:-4px 0 10px">貸出が250玉でない店など、公表の現金ボーダーが合わない店は「貸出・換金から計算」に。持ち玉・貯玉は換金レートで数え、現金は使った額のまま、等価ボーダーと比べます(換金が4円なら、千円あたりの回転数を等価ボーダーとそのまま比較)。</div>
+      ${specialEditHtml(stf)}
       <label class="field"><span class="lbl">1プッシュの玉数(持ち玉・貯玉を1回で出す数)</span><input class="inp" type="number" inputmode="numeric" id="stf_push" value="${esc(stf.push||"")}" placeholder="${Math.round((num(stf.bpk)||250)/2)}"></label>
       <div class="small muted" style="margin:-4px 0 10px">回転率は「千円で借りられる玉数」あたりで数えます。持ち玉・貯玉のボタン(○○発使った)もこの玉数になります。換金レートは回転率には使いません。</div>
       <div class="row">${stf.id?`<button class="btn red" id="stf_del">${state.delId===stf.id?"本当に削除":"削除"}</button>`:""}<button class="btn ghost" id="stf_cancel">閉じる</button><button class="btn" id="stf_save">保存</button></div>
@@ -1828,6 +2067,7 @@ function renderModels(){
         <option value="model" ${stf.evRule!=="rate"?"selected":""}>標準(現金は機種の現金ボーダー・玉は持ち玉ボーダー)</option>
         <option value="rate" ${stf.evRule==="rate"?"selected":""}>貸出・換金から計算(等価ボーダーだけ使う)</option></select></label>
       <div class="small muted" style="margin:-4px 0 10px">貸出が250玉でない店など、公表の現金ボーダーが合わない店は「貸出・換金から計算」に。持ち玉・貯玉は換金レートで数え、現金は使った額のまま、等価ボーダーと比べます(換金が4円なら、千円あたりの回転数を等価ボーダーとそのまま比較)。</div>
+      ${specialEditHtml(stf)}
       <label class="field"><span class="lbl">1プッシュの玉数(持ち玉・貯玉を1回で出す数)</span><input class="inp" type="number" inputmode="numeric" id="stf_push" value="${esc(stf.push||"")}" placeholder="${Math.round((num(stf.bpk)||250)/2)}"></label>
       <div class="small muted" style="margin:-4px 0 10px">回転率は「千円で借りられる玉数」あたりで数えます。持ち玉・貯玉のボタン(○○発使った)もこの玉数になります。換金レートは回転率には使いません。</div>
       <div class="row">${stf.id?`<button class="btn red" id="stf_del">${state.delId===stf.id?"本当に削除":"削除"}</button>`:""}<button class="btn ghost" id="stf_cancel">閉じる</button><button class="btn" id="stf_save">保存</button></div>
@@ -1850,6 +2090,7 @@ function toPachitaroSession(r){
     overCount:(r.overs||[]).reduce((a,b)=>a+num(b),0), sectionN:num(r.secN),
     ...(num(r.stageRot)>0?{stageIn:num(r.stageIn), stageRot:num(r.stageRot)}:{}),
     ...(num(r.holdOutRot)>0?{holdOut:num(r.holdOut), holdOutRot:num(r.holdOutRot)}:{}),
+    specialDay:isSpecial(r), dayFlags:flagsOf(r),
     stroke:STROKE_NAME[r.stroke||"n"]||"普通",
     // 右の削り(ラウンド数から出した理論の増え − 総玉の差で分かった実際の増え)。測れた当たりだけ
     ...(()=>{ const L=(r.rTrack||[]).filter(x=>x.theory!=null&&x.loss!=null); if(!L.length) return {};
@@ -1998,7 +2239,7 @@ function wire(){
       $("stf_cancel").onclick=()=>{ state.stf=null; render(); };
       $("stf_save").onclick=()=>{
         const s=state.stf, name=(s.name||"").trim(); if(!name) return;
-        const bk=Math.round(num(s.bpk))||250; const data={name, exchangeRate:num(s.exchangeRate)||DEFAULT_RATE, bpk:bk, lend:1000/bk, push:Math.round(num(s.push))||null, evRule:s.evRule==="rate"?"rate":"model"};
+        const bk=Math.round(num(s.bpk))||250; const data={name, exchangeRate:num(s.exchangeRate)||DEFAULT_RATE, bpk:bk, lend:1000/bk, push:Math.round(num(s.push))||null, special:(s.special||[]).map(x=>Object.assign({},x)), evRule:s.evRule==="rate"?"rate":"model"};
         if(s.id){ const old=state.stores.find(x=>x.id===s.id); if(old.name!==name) state.records.forEach(r=>{ if(r.store===old.name) r.store=name; }); Object.assign(old,data); }
         else state.stores.push(Object.assign({id:"st_"+Date.now()},data));
         state.stf=null; recomputeRates(); saveAll(); render();
