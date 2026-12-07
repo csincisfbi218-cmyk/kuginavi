@@ -140,6 +140,22 @@
   .tag.gold{background:var(--gold-soft); border-color:rgba(255,201,77,0.25);}
   .pred{background:var(--panel); border:1px solid rgba(92,200,255,0.35); box-shadow:inset 0 0 0 1px rgba(92,200,255,0.06);}
   .rsub{color:var(--accent);}
+  .rsum{border:1px solid rgba(255,201,77,0.45); border-radius:16px; padding:14px 12px; margin-bottom:8px; background:linear-gradient(180deg,rgba(255,201,77,0.08),rgba(255,201,77,0.0));}
+  .rsum-big{font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif; font-size:3rem; line-height:1; color:var(--gold); font-weight:700; margin:4px 0;}
+  .rsum-big small{font-size:1rem; margin-left:2px;}
+  .rchain{display:flex; flex-wrap:wrap; align-items:center; gap:4px; justify-content:center; margin-top:10px;}
+  .rlink{display:inline-flex; flex-direction:column; align-items:center; padding:6px 10px; border-radius:12px; background:rgba(255,255,255,0.05); border:1px solid var(--border-strong); font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif; font-size:1.1rem; font-weight:700;}
+  .rlink small{font-family:'Noto Sans JP',sans-serif; font-size:0.56rem; color:var(--muted); font-weight:500;}
+  .rlink.first{border-color:var(--accent); color:var(--accent);}
+  .rlink.pop{border-color:var(--gold); color:var(--gold); animation:rpop .35s ease-out;}
+  .rarrow{color:var(--muted); font-size:0.8rem;}
+  @keyframes rpop{0%{transform:scale(0.6); opacity:0;} 70%{transform:scale(1.12);} 100%{transform:scale(1); opacity:1;}}
+  .rbtns{display:grid; grid-template-columns:repeat(5,1fr); gap:6px;}
+  .rbtns .btn{padding:14px 0; font-size:1rem; font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif;}
+  .statgrid2{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:4px;}
+  .statgrid2 > div{background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:14px; padding:10px;}
+  .statgrid2 .cap{font-size:0.62rem; color:var(--muted); margin-bottom:2px; letter-spacing:0.04em;}
+  .statgrid2 .num{font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif; font-size:1.5rem;}
   .mcard{background:rgba(0,0,0,0.22); border:1px solid var(--border); border-radius:16px;}
   .cday{border-radius:10px; background:rgba(255,255,255,0.025);}
   .cday.has{background:rgba(255,255,255,0.05);}
@@ -683,7 +699,7 @@ function alertHtml(f){
   const b=borderOf(f); if(!b) return "";
   const st=chunkStats(f.chunks), p=predict(f.modelName,f.nails,null);
   let level, title, detail;
-  if(f.curState && f.curState!=="normal"){ level="info"; title=`${STATE_NAME[f.curState]}`; detail="当たりは「当たった」だけ。終わったら「通常に戻った」。"; }
+  if(f.curState && f.curState!=="normal"){ level="info"; title=`${STATE_NAME[f.curState]}`; detail=rushModeOf(f)==="batch"?"入力なしで楽しんでOK。終わったら「終わった」でまとめて振り返り入力。":"当たったらラウンド数を入れて「当たった」。終わったら持ち玉を入れて「通常に戻った」。"; }
   else if(st && st.k>=3 && st.se>0){
     const pr=normCdf((st.mean-b.value)/st.se), d=st.mean-b.value;
     if(pr>=0.7){ level="go"; title="続行 ◎"; }
@@ -763,7 +779,8 @@ function renderPlay(){
       <button class="btn" id="f_save">記録を保存</button>
     </div>
     ${state.msg?`<div class="msg">${esc(state.msg)}</div>`:""}
-  </div>`;
+  </div>
+  ${state.confirmOpen?summaryHtml():""}`;
 }
 
 function fld(id,label,key,ph){
@@ -937,28 +954,41 @@ function addChunk(){
 // ev: {k:"start",m} 打ち始め/再開 / {k:"k",m,t} 千円(250発)使った / {k:"hit",m,pick,o,l,t} 当たり
 // 右打ちの区間を追う: 当たった時の持ち玉(残り玉)→当たるたびの総玉→通常に戻った時の持ち玉
 // 差を「その前の当たりで実際に増えた玉(獲得出玉)」として使い、ラウンド数×(1Rの払い出し−カウント)との差を「右の削り」とする
+// 機種ごとの「打ち出しのロス(欠損込み)」の1ラウンドあたりの平均。アタッカーのオーバー入賞の増えは除く
+function pureLossPerRound(modelName){
+  const m=findModel(modelName)||{}, pb=num(m.rPay)>0&&num(m.rCount)>0 ? num(m.rPay)/num(m.rCount) : 15;
+  let L=0, R=0; state.records.filter(r=>r.modelName===modelName).forEach(r=>(r.rTrack||[]).forEach(x=>{ if(x.theory!=null&&x.loss!=null&&num(x.R)>0){ L+=num(x.loss)+num(x.ov)*(pb-1); R+=num(x.R); } }));
+  return R>=20 ? L/R : 0; // 20ラウンド分たまるまでは0(理論値のまま)
+}
 function rushTrack(f, bl){ bl=bl||{};
-  const m=findModel(f.modelName)||{}, rPay=num(m.rPay), rCount=num(m.rCount)||10;
-  const autoO={}, est={}, list=[]; let st="normal", lastP=null, grp=[], lastT=null, off=0; // off: 離席でカードに流した分(流した玉−再開時に出した玉)。台の表示に足して本当の総玉にする
-  const th=i=>{ const R=num(f.ev[i].rd); return R>0&&rPay>0 ? R*(rPay-rCount) : null; };
+  const m=findModel(f.modelName)||{}, rPay=num(m.rPay), rCount=num(m.rCount)||10, perBall=rPay>0?rPay/rCount:0;
+  const lpr = rPay>0 ? pureLossPerRound(f.modelName) : 0;
+  const autoO={}, est={}, list=[], ovFor={}, estGroups=[]; let st="normal", lastP=null, grp=[], lastT=null, off=0, lastHit=null, lastKnownP=null; // off: 離席でカードに流した分(流した玉−再開時に出した玉)。台の表示に足して本当の総玉にする
+  const base=i=>{ const R=num(f.ev[i].rd); return R>0&&rPay>0 ? R*(rPay-rCount) : null; }; // 理論の増え
+  // 仮の出玉 = 理論 − 平均の打ち出しロス + アタッカーのオーバー入賞の増え
+  const th=i=>{ const b=base(i); if(b==null) return null; return Math.max(0, Math.round(b - lpr*num(f.ev[i].rd) + num(ovFor[i])*(perBall-1))); };
   const manual=i=>{ const o=f.ev[i].o; return o!=null&&o!==""; };
   // 総玉が分かった時点で、前回から溜まっている当たり(grp)をまとめて確定
   const close=(P)=>{
     if(!grp.length) return;
-    if(P!=null && lastP!=null){
-      const G=P-lastP; if(G<0){ lastP=null; return close(null); } // 減っている=入力ミスの可能性 → 計算しない
+    if(P!=null && lastP!=null && P-lastP>=0){
+      const G=P-lastP;
       const ths=grp.map(th), allT=ths.every(x=>x!=null), T=allT?ths.reduce((a,x)=>a+x,0):null;
       if(grp.length===1){ autoO[grp[0]]=G; }
       else grp.forEach((i,k)=>{ autoO[i]=Math.round(allT&&T>0 ? G*ths[k]/T : G/grp.length); est[i]="split"; });
-      const R=grp.reduce((a,i)=>a+num(f.ev[i].rd),0);
-      const item={idx:grp[0], n:grp.length, R, G, theory:allT&&T>0?T:null};
-      if(item.theory!=null) item.loss=item.theory-G; list.push(item);
-    } else grp.forEach(i=>{ const t=th(i); if(t!=null && !manual(i)){ autoO[i]=t; est[i]="theory"; } });
+      const R=grp.reduce((a,i)=>a+num(f.ev[i].rd),0), bs=grp.map(base), allB=bs.every(x=>x!=null);
+      const item={idx:grp[0], n:grp.length, R, G, theory:allB?bs.reduce((a,x)=>a+x,0):null, ov:grp.reduce((a,i)=>a+num(ovFor[i]),0), pb:perBall||15};
+      if(item.theory!=null&&item.theory>0) item.loss=item.theory-G; else item.theory=null;
+      list.push(item);
+    } else { const g=[]; grp.forEach(i=>{ const t=th(i); if(t!=null && !manual(i)){ autoO[i]=t; est[i]="theory"; g.push(i); } }); if(g.length) estGroups.push(g); }
     grp=[];
   };
   (f.ev||[]).forEach((e,i)=>{
+    // アタッカーのオーバー入賞は、次の当たり/通常に戻った時に記録される → 直前の当たりの分
+    if((e.k==="hit"||e.k==="start") && num(e.rov)>0 && lastHit!=null) ovFor[lastHit]=num(ovFor[lastHit])+num(e.rov);
     if(e.k==="card"){ off+=num(e.out)-num(e.back); return; }
-    if(e.k==="start"){ if(st!=="normal"){ close(e.be==null||e.be===""?null:num(e.be)+off); } if(num(e.be)>0) lastT="b"; st="normal"; lastP=null; grp=[]; return; }
+    if(e.k==="bal"){ if(st==="normal"){ close(e.be==null||e.be===""?null:num(e.be)+off); if(num(e.be)>0) lastT="b"; lastP=null; lastHit=null; } return; } // 単発・チャージの後に持ち玉を記録
+    if(e.k==="start"){ close(e.be==null||e.be===""?null:num(e.be)+off); if(num(e.be)>0) lastT="b"; st="normal"; lastP=null; grp=[]; lastHit=null; return; }
     if(e.k==="k"){ lastT=e.t; return; }
     if(e.k!=="hit") return;
     const big=e.pick!=="charge", toK=!big&&st==="normal"&&(e.after==="kl"||e.after==="ku");
@@ -968,24 +998,40 @@ function rushTrack(f, bl){ bl=bl||{};
       : st!=="normal" ? null
       : hm==="b" ? (bl[i]!=null ? bl[i] : null)
       : (e.l!=null&&e.l!=="" ? num(e.l) : 0);
-    if(st==="normal"){
-      if(toK || (big && e.pick!=="tan")){ lastP=P; grp=[i]; }
-      else if(!manual(i)){ const t=th(i); if(t!=null){ autoO[i]=t; est[i]="theory"; } } // 単発・チャージ(ラウンドが分かれば理論値)
-    } else {
+    if(P!=null) lastKnownP=P;
+    if(st==="normal"){ close(null); lastP=P; grp=[i]; } // 単発・チャージも、次に持ち玉が分かった時に実際の数に直す
+    else {
       if(P!=null){ close(P); lastP=P; grp=[i]; }
       else grp.push(i); // 総玉なし → 次に総玉が分かった時にまとめて
     }
+    lastHit=i;
     if(toK) st="kakuhen";
     if(big) st = e.pick==="tan" ? "normal" : e.pick==="jitan" ? "jitan" : "kakuhen";
   });
-  close(null); // 最後まで総玉が無い分はラウンド数から理論値
-  return {autoO, est, list, rPay, rCount};
+  close(null); // 最後まで総玉が無い分は仮の出玉のまま
+  const baseOf={}; (f.ev||[]).forEach((e,i)=>{ if(e.k==="hit") baseOf[i]=base(i); });
+  return {autoO, est, list, rPay, rCount, lastKnownP, pendN:grp.length, estGroups, baseOf, ovFor, perBall};
 }
 function rebuildEv(f){
   // 1回目で「当たった時の残り持ち玉」を数え、2回目でそれを使って出玉を計算
   const bl=rebuildCore(f, rushTrack(f,{}));
-  const rt=rushTrack(f, bl); f.rTrack=rt.list; f.autoO=rt.autoO; f.autoEst=rt.est;
+  const rt=rushTrack(f, bl); f.rTrack=rt.list; f.autoO=rt.autoO; f.autoEst=rt.est; f.rushLastP=rt.lastKnownP;
   rebuildCore(f, rt);
+  // 最後に残った玉が入っていれば、持ち玉が分からなかった当たり(推定のまま)を、その数で実際の出玉に直す
+  // 右の削り = (ラウンド消化の玉を除いた理論値の合計) − (実際に増えた玉)
+  const pay=f.payoutBalls;
+  if(pay!=="" && pay!=null && rt.estGroups.length && f.ballsLeft!=null && (!f.curState||f.curState==="normal")){
+    const diff=num(pay)-f.ballsLeft, gs=rt.estGroups.map(g=>({g, E:g.reduce((a,i)=>a+num(rt.autoO[i]),0)})), ET=gs.reduce((a,x)=>a+x.E,0);
+    if(ET>0 && ET+diff>=0){
+      gs.forEach(x=>{ const Gact=Math.round(x.E+diff*x.E/ET);
+        x.g.forEach(i=>{ rt.autoO[i]=x.E>0?Math.round(Gact*num(rt.autoO[i])/x.E):0; rt.est[i]="fin"; });
+        const bs=x.g.map(i=>rt.baseOf[i]), T=bs.every(v=>v!=null)?bs.reduce((a,v)=>a+v,0):null;
+        if(T){ rt.list.push({idx:x.g[0], n:x.g.length, R:x.g.reduce((a,i)=>a+num(f.ev[i].rd),0), G:Gact, theory:T, loss:T-Gact, ov:x.g.reduce((a,i)=>a+num(rt.ovFor[i]),0), pb:rt.perBall||15, fin:true}); }
+      });
+      f.rTrack=rt.list; f.autoO=rt.autoO; f.autoEst=rt.est;
+      rebuildCore(f, rt);
+    }
+  }
   autoPlay(f);
 }
 // 打ちながら見る項目(保留・ステージ・玉の流れ)を、記録から自動で付ける。手で選んだ項目はそのまま
@@ -1020,7 +1066,8 @@ function rebuildCore(f, rt){
     if(e.k==="mode"){ mode=e.t; return; }
     if(e.k==="hold"){ holdsMax.push(num(e.v)); return; } // 旧形式
     if(e.k==="card"){ off+=num(e.out)-num(e.back); return; }
-    if(e.k==="start"){ if(e.be!=null&&e.be!==""){ tot=used+num(e.be)+off; } // 実際の持ち玉が分かったら、残り持ち玉をそれに合わせる
+    if(e.k==="bal"){ if(e.be!=null&&e.be!==""){ tot=used+num(e.be)+off; known=true; } return; }
+    if(e.k==="start"){ if(e.be!=null&&e.be!==""){ tot=used+num(e.be)+off; known=true; } // 実際の持ち玉が分かったら、残り持ち玉をそれに合わせる
       if(rp){ if(e.be!=null&&e.be!==""&&rp.bs!=null){ rp.be=num(e.be); rp.rr=e.rr==null||e.rr===""?null:num(e.rr); rushes.push(rp); } rp=null; }
       if(e.sb) senbare+=num(e.sb); st="normal"; segs.push({s:e.m, e:null}); last=e.m; }
     else if(e.k==="k"){
@@ -1069,6 +1116,68 @@ function rebuildCore(f, rt){
   return blAt;
 }
 function secTag(e){ const a=[]; if(e.hc!=null&&e.hc!=="") a.push("保"+e.hc); if(e.hm!=null&&e.hm!=="") a.push("保最大"+e.hm); if(num(e.ov)>0) a.push("OV"+num(e.ov)); if(e.si!=null&&e.si!=="") a.push("ST"+num(e.si)); if(num(e.bt)>0) a.push("ぶつ"+num(e.bt)); if(num(e.hz)>0) a.push("保切れ"+num(e.hz)); if(e.sb) a.push("先バレ"+((e.sb===true?1:num(e.sb))>1?"×"+num(e.sb):"")); if(e.sbh) a.push("先バレ当り"); return a.length?` <small style="color:var(--gold)">${a.join(" ")}</small>`:""; }
+// 確変・時短中の入力のしかた: each=当たるたび / batch=終わってからまとめて
+function rushModeOf(f){ return f.rushMode || lsGet("rushMode","each"); }
+function modeSegHtml(f){
+  const md=rushModeOf(f);
+  return `</div><div style="margin-bottom:10px"><span class="lbl">確変・時短中の入力</span><div class="seg">${[["each","当たるたび入力"],["batch","まとめて(終わってから)"]].map(([k,l])=>`<button data-rmode="${k}" class="${md===k?"on":""}" style="font-size:0.76rem">${l}</button>`).join("")}</div></div><div class="row">`;
+}
+// まとめて入力: 終わった後に、当たりのラウンド数を順番に入れて振り返る
+function roundPresets(f){
+  const cnt={}; const add=r=>{ const v=num(r); if(v>0) cnt[v]=(cnt[v]||0)+1; };
+  state.records.filter(r=>r.modelName===f.modelName).forEach(r=>(r.ev||[]).forEach(e=>{ if(e.k==="hit") add(e.rd); }));
+  (f.ev||[]).forEach(e=>{ if(e.k==="hit") add(e.rd); }); (f.sumSeq||[]).forEach(add);
+  const top=Object.keys(cnt).map(Number).sort((a,b)=>cnt[b]-cnt[a]).slice(0,5);
+  [10,3,4].forEach(x=>{ if(top.length<5 && !top.includes(x)) top.push(x); });
+  return top.sort((a,b)=>a-b);
+}
+function rushSumHtml(f){
+  const ev=f.ev||[], seq=f.sumSeq||[], m=findModel(f.modelName)||{}, per=num(m.rPay)>0?num(m.rPay)-(num(m.rCount)||10):0;
+  // 今回の確変・時短のきっかけになった当たり(最後の「通常」→当たり)
+  let first=null; for(let i=ev.length-1;i>=0;i--){ if(ev[i].k==="start") break; if(ev[i].k==="hit") first=ev[i]; }
+  const firstR=first?num(first.rd):0, chain=[firstR].concat(seq), totalR=chain.reduce((a,x)=>a+x,0);
+  const kind=first?({tan:"単発",jitan:"時短",kl:"確変",ku:"確変",charge:"チャージ"})[first.pick]||"当たり":"当たり";
+  return `<div class="rsum">
+    <div style="text-align:center"><div class="small muted">今回の${(STATE_NAME[f.curState]||"確変中").replace("中","")}を振り返り</div>
+      <div class="rsum-big">${chain.length}<small>連${chain.length>=2?"！":""}</small></div>
+      <div class="small muted">合計 ${totalR}R${per?`・理論 +${(totalR*per).toLocaleString("ja-JP")}発`:""}</div></div>
+    <div class="rchain">
+      <span class="rlink first"><small>初当たり(${kind})</small>${firstR?firstR+"R":"−"}</span>
+      ${seq.map((r,k)=>`<span class="rarrow">→</span><span class="rlink ${k===seq.length-1?"pop":""}"><small>${k+2}連目</small>${r}R</span>`).join("")}
+    </div>
+    <div class="small" style="margin:10px 0 6px;font-weight:700">次の当たりのラウンド数をタップ</div>
+    <div class="rbtns">${roundPresets(f).map(r=>`<button class="btn ghost" data-rsr="${r}">${r}R</button>`).join("")}</div>
+    <div class="row" style="margin-top:6px;align-items:flex-end"><label class="field" style="margin:0"><span class="lbl">ほかのラウンド数</span><input class="inp" type="number" inputmode="numeric" id="rs_other" placeholder="例 6"></label><button class="btn ghost" id="rs_add" style="flex:0 0 26%">追加</button><button class="btn ghost" id="rs_undo" style="flex:0 0 26%" ${seq.length?"":"disabled"}>1つ戻す</button></div>
+    <div class="small" style="margin:14px 0 4px;font-weight:700">終わった時の数字</div>
+    <div class="row">
+      <label class="field" style="margin:0"><span class="lbl">表示機の回転数(再開時)</span><input class="inp" type="number" inputmode="numeric" id="rs_m" placeholder="例 0" value="${esc(f.rsM==null?"":f.rsM)}"></label>
+      <label class="field" style="margin:0"><span class="lbl">今の持ち玉(計数＋手元)</span><input class="inp" type="number" inputmode="numeric" id="rs_be" placeholder="例 5200" value="${esc(f.rsBe==null?"":f.rsBe)}"></label>
+    </div>
+    <label class="field" style="margin:8px 0 0"><span class="lbl">右打ち中の回転数(任意)</span><input class="inp" type="number" inputmode="numeric" id="rs_rr" placeholder="時短・確変の回転" value="${esc(f.rsRr==null?"":f.rsRr)}"></label>
+    <div class="small muted" style="margin-top:6px">持ち玉を入れると、出玉と右の削りを実際の数で出します。</div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="rs_cancel" style="flex:0 0 32%">まだ続く</button><button class="btn" id="rs_ok">この内容で記録</button></div>
+  </div>`;
+}
+document.addEventListener("click", e=>{
+  const t=e.target.closest?e.target.closest("[data-rmode],[data-rsr],#rs_add,#rs_undo,#rs_cancel,#rs_ok"):null; if(!t) return;
+  const f=state.form; if(!f) return;
+  const keep=()=>{ const g=id=>{ const el=document.getElementById(id); return el&&el.value!==""?num(el.value):null; }; f.rsM=g("rs_m"); f.rsBe=g("rs_be"); f.rsRr=g("rs_rr"); };
+  if(t.dataset.rmode){ f.rushMode=t.dataset.rmode; lsSet("rushMode",f.rushMode); }
+  else if(t.dataset.rsr){ keep(); f.sumSeq=(f.sumSeq||[]).concat(num(t.dataset.rsr)); try{ navigator.vibrate&&navigator.vibrate(15); }catch(_){} }
+  else if(t.id==="rs_add"){ keep(); const el=document.getElementById("rs_other"); if(el&&num(el.value)>0) f.sumSeq=(f.sumSeq||[]).concat(num(el.value)); }
+  else if(t.id==="rs_undo"){ keep(); f.sumSeq=(f.sumSeq||[]).slice(0,-1); }
+  else if(t.id==="rs_cancel"){ keep(); f.sumOpen=false; }
+  else if(t.id==="rs_ok"){
+    keep();
+    if(f.rsM==null){ f.evMsg="再開時の表示機の回転数を入れてください(0から始まる機種は0)。"; saveDraft(); return refreshLive(true); }
+    const hits=(f.sumSeq||[]).map(r=>({k:"hit", m:null, pick:"kl", rd:r, sk:f.stroke||"n"}));
+    const sev={k:"start", m:f.rsM}; if(f.rsBe!=null) sev.be=f.rsBe; if(f.rsRr!=null) sev.rr=f.rsRr;
+    const n=num((f.sec||{}).sb); if(n>0) sev.sb=n; f.sec={};
+    f.ev=[...(f.ev||[]), ...hits, sev]; f.sumOpen=false; f.sumSeq=[]; f.rsM=f.rsBe=f.rsRr=null; f.evMsg="";
+    rebuildEv(f);
+  }
+  saveDraft(); refreshLive(true);
+});
 // 離席でカードに流した時の入力欄
 function cardHtml(f){
   const offNote = num(f.cardOff)? `<div class="small muted" style="margin-top:6px">カードに流した分 ${num(f.cardOff)>0?"+":""}${num(f.cardOff)}発を、総玉・持ち玉の表示に足して計算中</div>`:"";
@@ -1091,7 +1200,8 @@ function evKind(e){
 function evCardHtml(){
   const f=state.form, ev=f.ev||[], st=f.curState||"normal", open=evOpen(f), unit=unitName(f.chunkMode);
   let body="";
-  if(f.pend){
+  if(st!=="normal" && f.sumOpen){ body=rushSumHtml(f); }
+  else if(f.pend){
     const opts = st==="normal" ? [["charge","チャージ","小当り"],["tan","単発","大当り"],["jitan","時短","CZ"],["kl","確変","下位"],["ku","確変","上位"]]
       : st==="jitan" ? [["kl","確変","下位"],["ku","確変","上位"]] : [["charge","チャージ","小当り"],["kl","確変","下位"],["ku","確変","上位"]];
     body=`<div style="border:1px solid rgba(255,201,77,0.4);border-radius:12px;padding:10px;margin-bottom:8px">
@@ -1104,29 +1214,39 @@ function evCardHtml(){
         <div class="seg" style="margin-bottom:8px">${[["c","現金"],["b","持ち玉"],["s","貯玉"]].map(([k,n])=>`<button data-pmode="${k}" class="${pm===k?"on p1":""}">${n}</button>`).join("")}</div>
         ${units.length?`<span class="lbl">${pm==="c"?"当たる前に入れたお金":pm==="b"?"当たる前に出した持ち玉":"当たる前に出した貯玉"}</span>
         <div class="seg" style="margin-bottom:10px">${units.map(([v,n])=>`<button data-punit="${v}" class="${pu===v?"on p1":""}">${n}</button>`).join("")}</div>`:""}`; })():""}
-      ${(()=>{ const pr=payoutPresets(f); return pr.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">${pr.map(o=>`<button class="btn ghost sm" data-ppo="${o}">${o}発</button>`).join("")}</div>`:""; })()}
+      ${(()=>{ const md=findModel(f.modelName)||{}, spec=num(md.rPay)>0, pm=f.pend.t||f.chunkMode||"c";
+        const autoP = st!=="normal" ? null : pm==="b" ? (f.ballsLeft!=null?f.ballsLeft+"発(アプリの数)":null) : "残り玉の数";
+        return `${!spec?`${(()=>{ const pr=payoutPresets(f); return pr.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">${pr.map(o=>`<button class="btn ghost sm" data-ppo="${o}">${o}発</button>`).join("")}</div>`:""; })()}
+        <label class="field"><span class="lbl">増えた玉(この当たりの分だけ・分かれば)</span><input class="inp" type="number" inputmode="numeric" id="ph_o" placeholder="例 1400"></label>
+        <div class="small muted" style="margin:-4px 0 10px">台の表示の数字ではなく、この当たりで増えた分です。機種に「1ラウンドの払い出し」を登録すると、ラウンド数だけで自動計算になります。</div>`:""}
       <div class="row">
-        <label class="field"><span class="lbl">出玉(発)・分かれば</span><input class="inp" type="number" inputmode="numeric" id="ph_o" placeholder="例 1500"></label>
+        <label class="field" style="flex:0 0 36%"><span class="lbl">ラウンド数${spec?"(必須)":""}</span><input class="inp" type="number" inputmode="numeric" id="ph_rd" placeholder="例 10"></label>
         ${st==="normal"&&f.pend.m!=null?`<label class="field"><span class="lbl">残り玉・途中で当たったら</span><input class="inp" type="number" inputmode="numeric" id="ph_l" placeholder="例 58"></label>`:""}
       </div>
-      <div class="row">
-        <label class="field"><span class="lbl">${st==="normal"?"当たった時の持ち玉(計数表示)":"今の総玉(計数表示)"}</span><input class="inp" type="number" inputmode="numeric" id="ph_bs" placeholder="${st==="normal"?"残り玉なら空欄でOK":"例 2850"}"></label>
-        <label class="field" style="flex:0 0 32%"><span class="lbl">ラウンド数</span><input class="inp" type="number" inputmode="numeric" id="ph_rd" placeholder="例 10"></label>
-      </div>
-      <div class="small muted" style="margin:-4px 0 10px">${st==="normal"?"右打ちの削りを出すのに使います(任意)。持ち玉が残り玉だけなら空欄で、残り玉の数を使います。":"総玉を入れると、前の当たりからの増えた玉を獲得出玉として自動で記録します(出玉欄は空欄でOK)。"}</div>
+      <label class="field"><span class="lbl">${st==="normal"?"当たった時の持ち玉(計数＋手元)":"今の計数表示(分かる時だけ)"}</span><input class="inp" type="number" inputmode="numeric" id="ph_bs" placeholder="${st==="normal"?(autoP?"空欄で自動:"+autoP:"空欄で自動"):(f.rushLastP!=null?"前回 "+f.rushLastP+"発":"例 2850")}"></label>
+      <div class="small muted" style="margin:-4px 0 10px">${st==="normal"
+        ? "ふだんは空欄でOK。アプリの数がずれている時だけ、台の表示＋手元の玉を入れてください。"
+        : "入れると、前回からの差で実際の出玉を出します。入れなくても、通常に戻った時の持ち玉でまとめて直します。"}</div>`; })()}
       <button class="btn ${f.pendSbh?"":"ghost"} sm" id="ph_sbh" style="width:100%;margin-bottom:10px;padding:9px 0">${f.pendSbh?"先バレからの当たり ✓":"先バレからの当たりならタップ"}</button>
       <div class="row"><button class="btn ghost" id="ev_hitcancel" style="flex:0 0 30%">やめる</button><button class="btn" id="ev_hitok">記録する</button></div>
     </div>`;
   } else {
     const ph = st!=="normal" ? "通常に戻った時の表示機の回転数" : open ? "表示機の回転数" : (ev.length?"再開時の表示機の回転数":"座った時の表示機の回転数");
     let btns="";
-    if(st!=="normal") btns=`<button class="btn" id="ev_hit">当たった</button><button class="btn ghost" id="ev_start">通常に戻った</button></div>
-      <div class="row" style="margin-top:8px">
-        <label class="field" style="margin:0"><span class="lbl">戻った時の持ち玉(任意)</span><input class="inp" type="number" inputmode="numeric" id="ev_be" placeholder="計数表示"></label>
+    if(st!=="normal" && rushModeOf(f)==="each") btns=modeSegHtml(f)+`<button class="btn" id="ev_hit">当たった</button><button class="btn ghost" id="ev_start">通常に戻った</button></div>
+      <div class="ctrgrid" style="grid-template-columns:1fr 2fr;margin-top:10px">${ctrTile("rov","アタッカーOV",num(f.rushOv))}<div class="small muted" style="align-self:center">ラウンド中にカウントを超えて入った玉を数えます(任意)。数えると、右の削りを「打ち出しのロス」と「オーバーの増え」に分けて出します。</div></div>
+      <div class="small" style="margin-top:10px;font-weight:700">通常に戻ったら</div>
+      <div class="row" style="margin-top:4px">
+        <label class="field" style="margin:0"><span class="lbl">今の持ち玉(計数＋手元)</span><input class="inp" type="number" inputmode="numeric" id="ev_be" placeholder="例 5200"></label>
         <label class="field" style="margin:0"><span class="lbl">右打ち中の回転数(任意)</span><input class="inp" type="number" inputmode="numeric" id="ev_rr" placeholder="時短・確変の回転"></label>
-      </div>${cardHtml(f)}<div>`;
+      </div>
+      <div class="small muted" style="margin-top:4px">持ち玉を入れると、確変・時短中の出玉を実際の数に直します(右の削りもここで分かります)。</div>${cardHtml(f)}<div>`;
+    else if(st!=="normal") btns=modeSegHtml(f)+`<button class="btn" id="ev_start" style="padding:16px 0;font-size:1rem">🎉 終わった(まとめて入力)</button></div>
+      <div class="small muted" style="margin-top:8px">${STATE_NAME[st]}は入力しなくてOK。思いきり楽しんでください！ 終わったら上のボタンで、当たりのラウンド数をまとめて振り返りながら入れます。</div>${cardHtml(f)}<div>`;
     // 機種に「終わった後の回転数」が未設定なら案内
-    else if(!open) btns=`<button class="btn" id="ev_start">${ev.length?"再開":"打ち始め"}</button>${ev.length?`<button class="btn ghost" id="ev_zero" style="flex:0 0 32%">0から再開</button>`:""}`;
+    else if(!open){ const lh=[...ev].reverse().find(x=>x.k==="hit"||x.k==="start"); const afterHit=lh&&lh.k==="hit";
+      btns=`<button class="btn" id="ev_start">${ev.length?"再開":"打ち始め"}</button>${ev.length?`<button class="btn ghost" id="ev_zero" style="flex:0 0 32%">0から再開</button>`:""}`
+        + (afterHit?`</div><label class="field" style="margin:8px 0 0"><span class="lbl">今の持ち玉(計数＋手元・任意)</span><input class="inp" type="number" inputmode="numeric" id="ev_be" placeholder="入れると当たりの出玉を実際の数に直します"></label><div>`:""); }
     else {
       const few = f.chunkMode==="b" && f.ballsLeft!=null && f.ballsLeft>0 && f.ballsLeft<curBpk();
       btns=`<button class="btn ghost" id="ev_k" style="line-height:1.25">${few?`残り${f.ballsLeft}発を<br>使い切った`:unit+"使った"}</button>${halfName(f.chunkMode) && !(few && f.ballsLeft<=curPush())?`<button class="btn ghost" id="ev_k5">${halfName(f.chunkMode)}使った</button>`:""}<button class="btn" id="ev_hit">当たった</button>`;
@@ -1137,11 +1257,17 @@ function evCardHtml(){
         :`<div style="text-align:right;margin-top:6px"><button class="btn ghost sm" id="ev_partopen">${f.chunkMode==="c"?"ほかの金額で区切る":"ほかの玉数で区切る"}</button></div>`}<div>`;
     }
     body=`<div class="small muted" style="margin-bottom:6px">${st!=="normal"
-        ? "時短・確変中の当たりは「当たった」だけ(数字はいりません)。終わったら、その時の表示機の数字を入れて「通常に戻った」。"
+        ? (rushModeOf(f)==="batch" ? "まとめて入力にしています。" : "当たったら「当たった」でラウンド数を入れます(出玉は自動)。終わったら、表示機の回転数と今の持ち玉を入れて「通常に戻った」。")
         : open ? `${unit}使うごとに「${unit}使った」(任意・ムラ判定用)。当たったら(チャージも)表示機の数字を入れて「当たった」。チャージ・単発のあとは自動で0から数えます。`
         : "表示機の回転数を入れてボタンを押します。"}</div>
-      <input class="inp" type="number" inputmode="numeric" id="ev_in" placeholder="${ph}" style="margin-bottom:8px">
+      ${st!=="normal"&&rushModeOf(f)==="batch"?"":`<input class="inp" type="number" inputmode="numeric" id="ev_in" placeholder="${ph}" style="margin-bottom:8px">`}
       <div class="row">${btns}</div>
+      ${(()=>{ // 単発・チャージの後: 今の持ち玉を入れると、その当たりの出玉を実際の数に直す
+        if(st!=="normal"||!open) return ""; const lh=[...ev].reverse().find(x=>x.k==="hit"||x.k==="start"||x.k==="bal");
+        if(!lh||lh.k!=="hit") return "";
+        return `<div style="border:1px dashed var(--border-strong);border-radius:12px;padding:8px;margin-top:8px">
+          <div class="row" style="align-items:flex-end"><label class="field" style="margin:0"><span class="lbl">今の持ち玉(計数＋手元・任意)</span><input class="inp" type="number" inputmode="numeric" id="ev_bal" placeholder="例 1850"></label><button class="btn ghost" id="ev_balok" style="flex:0 0 28%">記録</button></div>
+          <div class="small muted" style="margin-top:4px">入れると、さっきの当たりの出玉を実際の数に直します。</div></div>`; })()}
       ${st==="normal"&&open?secBoxHtml(f):st!=="normal"?secBoxHtml(f,true):`<div class="small muted" style="margin-top:8px">「打ち始め」を押すと、保留・オーバー入賞・先バレを記録する欄が出ます。</div>`}
       ${f.chunkMode==="b"&&f.ballsLeft!=null?`<div class="kv small" style="margin-top:8px"><span class="muted">残り持ち玉(目安)</span><b style="color:${f.ballsLeft<250?"var(--red)":"var(--green)"}">約${Math.max(0,f.ballsLeft)}発</b></div>`:""}
       ${f.chunkMode==="b"&&f.ballsLeft==null&&(f.hits||[]).length?`<div class="small muted" style="margin-top:8px">出玉が分からない当たりがあるので、持ち玉がなくなったら手動で現金に切り替えてください。</div>`:""}
@@ -1154,15 +1280,16 @@ function evCardHtml(){
     if(e.k==="start") rush=false; else if(e.k==="hit" && e.pick!=="charge") rush = e.pick!=="tan"; else if(e.k==="hit" && e.after) rush=true;
     let d="";
     if(e.k==="hold") return `<div class="small muted" data-evedit="${i}" style="padding:2px 10px;cursor:pointer">${i+1}. 保留 ${e.v}個 ✎</div>${f.editIdx===i?evEditorHtml(e,i):""}`;
+    if(e.k==="bal") return `<div class="small muted" data-evedit="${i}" style="padding:2px 10px;cursor:pointer">${i+1}. 持ち玉 ${num(e.be)}発(計数＋手元)を記録 ✎</div>${f.editIdx===i?evEditorHtml(e,i):""}`;
     if(e.k==="card") return `<div class="small muted" data-evedit="${i}" style="padding:2px 10px;cursor:pointer">${i+1}. 離席:カードへ${num(e.out)}発 → 再開${num(e.back)}発 ✎</div>${f.editIdx===i?evEditorHtml(e,i):""}`;
     if(e.k==="mode") return `<div class="small muted" data-evedit="${i}" style="padding:2px 10px;cursor:pointer">${i+1}. ${modeName(e.t)}に切替 ✎</div>${f.editIdx===i?evEditorHtml(e,i):""}`;
     if(e.k==="start"){ lastM=e.m; d=`${e.m}${secTag(e)}${e.be!=null&&e.be!==""?` <small class="muted">持ち玉${num(e.be)}</small>`:""}`; }
     else if(e.k==="k"){ d=`${e.m}${lastM!=null?` <b>+${Math.max(0,e.m-lastM)}回</b>`:""}${secTag(e)}${e.f?` <span class="muted">(${e.t==="c"?Math.round(e.f*1000)+"円で":Math.round(e.f*curBpk())+"発で"})</span>`:""}`; lastM=e.m; }
-    else { d=`${e.m!=null?e.m+(lastM!=null?` <b>+${Math.max(0,e.m-lastM)}回</b>`:""):""}${e.rd?` ${num(e.rd)}R`:""}${e.o!=null&&e.o!==""?` ${num(e.o)}発`:(f.autoO&&f.autoO[i]!=null?` ${f.autoO[i]}発<small class="muted">(${f.autoEst&&f.autoEst[i]==="theory"?"理論値で推定":f.autoEst&&f.autoEst[i]==="split"?"按分":"自動"})</small>`:"")}${e.l?`(残${num(e.l)})`:""}${secTag(e)}`; if(e.pick!=="charge") lastM = e.pick==="tan"?0:null; else if(e.after) lastM=null; else if(lastM!=null) lastM=0; }
+    else { d=`${e.m!=null?e.m+(lastM!=null?` <b>+${Math.max(0,e.m-lastM)}回</b>`:""):""}${e.rd?` ${num(e.rd)}R`:""}${e.o!=null&&e.o!==""?` ${num(e.o)}発`:""}${e.l?`(残${num(e.l)})`:""}${secTag(e)}`; if(e.pick!=="charge") lastM = e.pick==="tan"?0:null; else if(e.after) lastM=null; else if(lastM!=null) lastM=0; }
     const hit=e.k==="hit";
     if(hit && e.m!=null && !wasRush && (e.pick==="tan"||(e.pick==="charge"&&!e.after))) d+=` <span class="muted">→0から</span>`;
     return `<div class="kv" data-evedit="${i}" style="cursor:pointer;background:${hit?"rgba(255,201,77,0.1)":"var(--panel-alt)"};border-radius:8px;padding:5px 10px;${f.editIdx===i?"outline:1px solid var(--gold)":""}"><span>${i+1}. ${e.k==="start"?(wasRush?"通常に戻った":i===0?"打ち始め":e.m===0?"0から再開":"再開"):evKind(e)+(e.after?"→"+(e.after==="ku"?"確変上位":"確変下位"):"")+(e.k==="k"&&e.sk&&e.sk!=="n"?` <small class="muted">${STROKE_NAME[e.sk]}</small>`:"")}</span><span>${d}</span></div>`;
-  }).map((h,i)=> (ev[i] && ev[i].k!=="mode" && ev[i].k!=="hold" && ev[i].k!=="card" && f.editIdx===i) ? h+evEditorHtml(ev[i],i) : h).join("");
+  }).map((h,i)=> (ev[i] && ev[i].k!=="mode" && ev[i].k!=="hold" && ev[i].k!=="card" && ev[i].k!=="bal" && f.editIdx===i) ? h+evEditorHtml(ev[i],i) : h).join("");
   const sum=firstRotSum(f), cst=chunkStats(f.chunks);
   return `<h2>実戦の記録 <span class="tag ${st==="normal"?"":"ok"}">${st==="normal"?(open?"通常・打ち中":"通常"):STATE_NAME[st]}</span></h2>
     ${body}
@@ -1191,7 +1318,8 @@ function secEditHtml(e){
 function evEditorHtml(e,i){
   const sel=(id,opts,cur)=>`<select class="inp" id="${id}">${opts.map(([v,l])=>`<option value="${v}" ${String(cur)===String(v)?"selected":""}>${l}</option>`).join("")}</select>`;
   let fields="";
-  if(e.k==="card") fields=`<div class="row"><label class="field"><span class="lbl">流した玉</span><input class="inp" type="number" inputmode="numeric" id="ee_out" value="${e.out}"></label>
+  if(e.k==="bal") fields=`<label class="field"><span class="lbl">持ち玉(計数＋手元)</span><input class="inp" type="number" inputmode="numeric" id="ee_bal" value="${e.be}"></label>`;
+  else if(e.k==="card") fields=`<div class="row"><label class="field"><span class="lbl">流した玉</span><input class="inp" type="number" inputmode="numeric" id="ee_out" value="${e.out}"></label>
     <label class="field"><span class="lbl">再開時に出した玉</span><input class="inp" type="number" inputmode="numeric" id="ee_back" value="${e.back}"></label></div>`;
   else if(e.k==="hold") fields=`<label class="field"><span class="lbl">保留の数</span>${sel("ee_hold",[[0,"0個"],[1,"1個"],[2,"2個"],[3,"3個"],[4,"4個"]],e.v)}</label>`;
   else if(e.k==="start") fields=`<label class="field"><span class="lbl">表示機の回転数</span><input class="inp" type="number" inputmode="numeric" id="ee_m" value="${e.m}"></label>
@@ -1249,6 +1377,7 @@ document.addEventListener("click", e=>{
     }
     if(old.k==="k"||old.k==="hit"){ n.hc=v("ee_hc")===""?null:num(v("ee_hc")); n.ov=v("ee_ov")===""?null:num(v("ee_ov")); n.sb=v("ee_sb")===""?null:num(v("ee_sb")); n.si=v("ee_si")===""?null:num(v("ee_si")); n.hz=v("ee_hz")===""?null:num(v("ee_hz")); n.bt=v("ee_bt")===""?null:num(v("ee_bt")); if(old.k==="hit") n.sbh=v("ee_sbh")==="1"; }
     if(old.k==="hold") n.v=num(v("ee_hold"));
+    if(old.k==="bal"){ n.be=num(v("ee_bal")); }
     if(old.k==="card"){ n.out=num(v("ee_out")); n.back=num(v("ee_back")); }
     if(old.k==="start" && document.getElementById("ee_be")){ n.be=v("ee_be")===""?null:num(v("ee_be")); n.rr=v("ee_rr")===""?null:num(v("ee_rr")); }
     f.ev=f.ev.map((x,j)=>j===i?n:x); f.editIdx=null;
@@ -1294,10 +1423,12 @@ function roundLossHtml(list, rrTotal, title, needSpec, noList){
   if(!list.length) return "";
   if(!L.length) return needSpec?`<div style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px"><div class="small muted">${title}:機種・店舗タブで「1ラウンドの払い出し」を登録し、当たりにラウンド数を入れると出せます(獲得出玉は記録済み)。</div></div>`:"";
   const T=L.reduce((a,x)=>a+x.theory,0), G=L.reduce((a,x)=>a+x.G,0), loss=T-G, R=L.reduce((a,x)=>a+x.R,0);
+  const ovN=L.reduce((a,x)=>a+num(x.ov),0), pb=num((L.find(x=>x.pb)||{}).pb)||15;
   return `<div style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">
     <div class="small muted" style="margin-bottom:2px">${title}</div>
     ${!noList&&L.length<=6?L.map(x=>`<div class="kv small"><span>${x.n>1?x.n+"回分 ":""}${x.R}R 理論+${x.theory} → 実際+${x.G}</span><b class="${x.loss>0?"neg":"pos"}">${x.loss>0?"−":"+"}${Math.abs(x.loss)}発</b></div>`).join(""):""}
-    <div class="kv"><span>右の削りの合計(${L.length}回・${R}R)</span><b class="${loss>0?"neg":"pos"}">${loss>0?"−":"+"}${Math.abs(loss)}発</b></div>
+    <div class="kv"><span>右の削りの合計(${L.reduce((a,x)=>a+(x.n||1),0)}回・${R}R)</span><b class="${loss>0?"neg":"pos"}">${loss>0?"−":"+"}${Math.abs(loss)}発</b></div>
+    ${ovN?`<div class="kv small"><span>うちアタッカーOV ${ovN}個</span><b class="pos">+${Math.round(ovN*(pb-1))}発</b></div><div class="kv small"><span>うち打ち出しのロス(欠損込み)</span><b class="neg">−${Math.round(loss+ovN*(pb-1))}発</b></div>`:""}
     <div class="kv"><span>理論の増えに対する削り</span><b>${T?f1(loss/T*100):"−"}%</b></div>
     ${rrTotal?`<div class="kv"><span>右打ち1回転あたり</span><b>${loss>0?"−":"+"}${f1(Math.abs(loss)/rrTotal)}発</b></div>`:""}
   </div>`;
@@ -1373,13 +1504,13 @@ function chunkJudgeHtml(f,st){
   } else h+=`<div class="small muted">「${unitName(f.chunkMode)}使った」が3回以上でムラ判定が出ます。</div>`;
   return h+strokeHtml+`</div>`;
 }
-function evPush(e){ const f=state.form; const el=document.getElementById("ev_in"); if(el && e.k!=="hold" && e.k!=="mode") el.value=""; const before=f.chunkMode; f.ev=[...(f.ev||[]), e]; rebuildEv(f);
+function evPush(e){ const f=state.form; if(f.curState&&f.curState!=="normal"&&(e.k==="hit"||e.k==="start")){ if(num(f.rushOv)>0) e.rov=num(f.rushOv); f.rushOv=0; } const el=document.getElementById("ev_in"); if(el && e.k!=="hold" && e.k!=="mode") el.value=""; const before=f.chunkMode; f.ev=[...(f.ev||[]), e]; rebuildEv(f);
   if(e.k==="k" && before==="b" && f.chunkMode==="c") f.evMsg="持ち玉がなくなったので、現金に切り替えました。"; saveDraft(); refreshLive(true); }
 function evReading(){ const el=document.getElementById("ev_in"); const v=el?el.value.trim():""; return v===""?null:num(v); }
 document.addEventListener("click", e=>{
   const t=e.target.closest ? e.target.closest("button") : null; if(!t) return;
   const f=state.form, id=t.id;
-  if((t.dataset.secov||t.dataset.secbt||t.dataset.secsi||t.dataset.sechz||t.dataset.secsb)==="1"){ try{ navigator.vibrate&&navigator.vibrate(12); }catch(_){} }
+  if((t.dataset.secov||t.dataset.secbt||t.dataset.secsi||t.dataset.sechz||t.dataset.secsb||t.dataset.rov)==="1"){ try{ navigator.vibrate&&navigator.vibrate(12); }catch(_){} }
   if(id==="ev_k5"){
     const m=evReading(); if(m==null){ f.evMsg="表示機の回転数を入れてください。"; return refreshLive(true); }
     if(m<f.lastReading){ f.evMsg=`前の数字(${f.lastReading})より小さいです。`; return refreshLive(true); }
@@ -1402,7 +1533,7 @@ document.addEventListener("click", e=>{
     if(!(out>0)){ f.evMsg="流した玉(その時の総玉)を入れてください。"; return refreshLive(true); }
     f.cardOpen=false; return evPush({k:"card", out, back: back==null?curPush():back});
   }
-  if(!["ev_start","ev_zero","ev_k","ev_hit","ev_hitok","ev_hitcancel","ev_undo","ev_cmode"].includes(id) && !t.dataset.ppick && t.dataset.pafter==null && !t.dataset.cmodeset && !t.dataset.pmode && !t.dataset.punit && !t.dataset.stroke && t.dataset.sechm==null && t.dataset.secov==null && t.dataset.secsb==null && t.dataset.secsi==null && t.dataset.sechz==null && t.dataset.secbt==null && t.id!=="ph_sbh" && t.dataset.ppo==null) return;
+  if(!["ev_start","ev_zero","ev_k","ev_hit","ev_hitok","ev_hitcancel","ev_undo","ev_cmode"].includes(id) && !t.dataset.ppick && t.dataset.pafter==null && !t.dataset.cmodeset && !t.dataset.pmode && !t.dataset.punit && !t.dataset.stroke && t.dataset.sechm==null && t.dataset.secov==null && t.dataset.secsb==null && t.dataset.secsi==null && t.dataset.sechz==null && t.dataset.secbt==null && t.dataset.rov==null && t.id!=="ph_sbh" && id!=="ev_balok" && t.dataset.ppo==null) return;
   f.evMsg="";
   if(t.dataset.ppick){ f.pendPick=t.dataset.ppick; saveDraft(); document.querySelectorAll("[data-ppick]").forEach(x=>x.className = x===t ? "on p1" : "");
     const pa=document.getElementById("ph_after"); if(pa) pa.style.display = f.pendPick==="charge" ? "" : "none"; return; }
@@ -1410,11 +1541,12 @@ document.addEventListener("click", e=>{
   if(t.dataset.punit && f.pend){ f.pend.u=num(t.dataset.punit); saveDraft(); return refreshLive(true); }
   if(t.dataset.pafter!=null){ f.pendAfter=t.dataset.pafter; saveDraft(); document.querySelectorAll("[data-pafter]").forEach(x=>x.className = x===t ? "on p1" : ""); return; }
   if(id==="ev_zero") return evPush({k:"start", m:0});
+  if(id==="ev_start" && f.curState!=="normal" && rushModeOf(f)==="batch"){ f.sumOpen=true; f.sumSeq=f.sumSeq||[]; saveDraft(); return refreshLive(true); }
   if(id==="ev_start"){
     let m=evReading();
     if(m==null){ f.evMsg="表示機の回転数を入れてください。"; return refreshLive(true); }
     const sev={k:"start", m};
-    if(f.curState!=="normal"){ const g=id=>{ const el=document.getElementById(id); return el&&el.value!==""?num(el.value):null; }; const be=g("ev_be"), rr=g("ev_rr"); if(be!=null) sev.be=be; if(rr!=null) sev.rr=rr;
+    { const g=id=>{ const el=document.getElementById(id); return el&&el.value!==""?num(el.value):null; }; const be=g("ev_be"), rr=g("ev_rr"); if(be!=null) sev.be=be; if(rr!=null) sev.rr=rr;
       ["ev_be","ev_rr"].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=""; }); }
     if(f.curState!=="normal"){ const n=num((f.sec||{}).sb); if(n>0) sev.sb=n; f.sec={}; } // 時短・確変中に鳴った先バレ
     return evPush(sev);
@@ -1435,6 +1567,7 @@ document.addEventListener("click", e=>{
   if(id==="ev_hitcancel"){ f.pend=null; saveDraft(); return refreshLive(true); }
   if(id==="ev_hitok"){
     if(!f.pendPick){ f.evMsg="当たりの結果を選んでください。"; return refreshLive(true); }
+    { const md=findModel(f.modelName)||{}, rdv=(document.getElementById("ph_rd")||{}).value; if(num(md.rPay)>0 && !(num(rdv)>0)){ f.evMsg="ラウンド数を入れてください(出玉はラウンド数から自動で計算します)。"; return refreshLive(true); } }
     const o=(document.getElementById("ph_o")||{}).value, l=(document.getElementById("ph_l")||{}).value;
     const pm=f.pend.t||f.chunkMode||"c";
     const bsEl=document.getElementById("ph_bs");
@@ -1453,6 +1586,8 @@ document.addEventListener("click", e=>{
   if(t.dataset.sechm!=null){ f.sec=f.sec||{}; const v=num(t.dataset.sechm); f.sec.hc = f.sec.hc===v ? null : v; saveDraft(); return refreshLive(true); }
   if(t.dataset.secov!=null){ f.sec=f.sec||{}; f.sec.ov=Math.max(0,num(f.sec.ov)+num(t.dataset.secov)); saveDraft(); return refreshLive(true); }
   if(t.dataset.ppo!=null){ const el=document.getElementById("ph_o"); if(el) el.value=t.dataset.ppo; return; }
+  if(id==="ev_balok"){ const el=document.getElementById("ev_bal"); if(!el||el.value===""){ f.evMsg="今の持ち玉を入れてください。"; return refreshLive(true); } const v=num(el.value); el.value=""; return evPush({k:"bal", be:v}); }
+  if(t.dataset.rov!=null){ f.rushOv=Math.max(0,num(f.rushOv)+num(t.dataset.rov)); saveDraft(); return refreshLive(true); }
   if(t.dataset.secbt!=null){ f.sec=f.sec||{}; f.sec.bt=Math.max(0,num(f.sec.bt)+num(t.dataset.secbt)); saveDraft(); return refreshLive(true); }
   if(t.dataset.sechz!=null){ f.sec=f.sec||{}; if(!f.hzOn){ f.hzOn=true; f.sec.hz=0; } f.sec.hz=Math.max(0,num(f.sec.hz)+num(t.dataset.sechz)); saveDraft(); return refreshLive(true); }
   if(t.dataset.secsi!=null){ f.sec=f.sec||{}; if(!f.siOn){ f.siOn=true; f.sec.si=0; } f.sec.si=Math.max(0,num(f.sec.si)+num(t.dataset.secsi)); saveDraft(); return refreshLive(true); }
@@ -1529,6 +1664,7 @@ document.addEventListener("keydown", e=>{ if(e.target && e.target.id==="fr_in" &
 function refreshLive(withChunks){
   // 書き換えで、追加前の入力途中の数字が消えないよう退避
   refreshNailCard();
+  { const sc=document.getElementById("sumCard"); if(sc && state.confirmOpen) sc.outerHTML=summaryHtml(); } // 確認画面も最新の数字に
   const ab=document.getElementById("alertBar"); if(ab) ab.innerHTML=alertHtml(state.form);
   const sc=document.getElementById("setCard"); if(sc){ const h=setCardHtml(); sc.innerHTML=h; sc.style.display=h?"":"none"; }
   const ec=document.getElementById("evCard"); const keepEv={}; ["ev_in","ph_o","ph_l","ev_part","ph_ov","ph_bs","ph_rd","ev_be","ev_rr","ev_cout","ev_cback"].forEach(id=>{ const el=document.getElementById(id); if(el) keepEv[id]=el.value; });
@@ -1578,8 +1714,18 @@ function wireChunks(){
   };
 }
 
+// 保存前の総括を開く(入力の不足があればここで知らせる)
 function saveRecord(){
   const f=state.form;
+  if(!f.modelName){ state.msg="機種を選んでください。"; render(); return; }
+  const rot=rotationsOf(f), inv=investYen(f);
+  if(!rot || !inv){ state.msg="回転数と投資を入力してください。"; render(); return; }
+  if((f.hits||[]).length && (f.payoutBalls===""||f.payoutBalls==null)){ state.msg="「最後に残った玉数」が空です。全部打ち切った時は0を入れてから保存してください。"; render(); return; }
+  state.msg=""; state.confirmOpen=true; render();
+  const el=document.getElementById("sumCard"); if(el) el.scrollIntoView({behavior:"smooth", block:"start"});
+}
+function saveRecordCommit(){
+  const f=state.form; state.confirmOpen=false;
   if(!f.modelName){ state.msg="機種を選んでください。"; render(); return; }
   const rot=rotationsOf(f), inv=investYen(f);
   if(!rot || !inv){ state.msg="回転数と投資を入力してください。"; render(); return; }
@@ -1594,7 +1740,7 @@ function saveRecord(){
     ev:(f.ev||[]).slice(),
     rotations:rot, rotStart:(f.rotStart===""||f.rotStart==null)?null:num(f.rotStart), rotEnd:(f.rotEnd===""||f.rotEnd==null)?null:num(f.rotEnd),
     carry:num(f.carry), strokes:strokeStats(f.chunks), stroke:f.stroke||"n",
-    holdsKeep:(f.holds||[]).slice(), holds:(f.holdsMax||[]).slice(), overs:(f.overs||[]).slice(), tags:(f.tags||[]).slice(), stageIn:num(f.stIn), stageRot:num(f.stRot), holdOut:num(f.hzN), holdOutRot:num(f.hzRot), ...(()=>{ const st=chunkStats(f.chunks); return st&&st.btN ? {bump:st.btSum, bumpUnits:Math.round(st.btUnits*100)/100} : {bump:null, bumpUnits:null}; })(), senbare:f.senbare||0, sbHits:f.sbHits||0, secN:f.secN||0, rushes:(f.rushes||[]).slice(), rTrack:(f.rTrack||[]).map(x=>({R:x.R,G:x.G,n:x.n,theory:x.theory,loss:x.loss})), rushRR:(f.ev||[]).filter(e=>e.k==="start"&&e.rr).reduce((a,e)=>a+num(e.rr),0),
+    holdsKeep:(f.holds||[]).slice(), holds:(f.holdsMax||[]).slice(), overs:(f.overs||[]).slice(), tags:(f.tags||[]).slice(), stageIn:num(f.stIn), stageRot:num(f.stRot), holdOut:num(f.hzN), holdOutRot:num(f.hzRot), ...(()=>{ const st=chunkStats(f.chunks); return st&&st.btN ? {bump:st.btSum, bumpUnits:Math.round(st.btUnits*100)/100} : {bump:null, bumpUnits:null}; })(), senbare:f.senbare||0, sbHits:f.sbHits||0, secN:f.secN||0, rushes:(f.rushes||[]).slice(), rTrack:(f.rTrack||[]).map(x=>({R:x.R,G:x.G,n:x.n,theory:x.theory,loss:x.loss,ov:x.ov||0,pb:x.pb||null})), rushRR:(f.ev||[]).filter(e=>e.k==="start"&&e.rr).reduce((a,e)=>a+num(e.rr),0),
     leftS:(f.ev||[]).filter(e=>e.k==="hit" && e.t==="s" && e.m!=null && e.l!=null && e.l!=="").reduce((a,e)=>a+num(e.l),0),
     hints:(f.hints||[]).slice(), setPick:num(f.setPick)||0, setGuess:(()=>{ const g=settingGuess(f); return g?{best:g.best, pct:Math.round(g.post[g.best-1]*100), n:g.n, k:g.k}:null; })(),
     firstRots:(f.firstRots||[]).slice(), segs:(f.segs||[]).slice(), payoutTotal:f.payoutTotal===""||f.payoutTotal==null?null:num(f.payoutTotal),
@@ -1616,6 +1762,67 @@ function saveRecord(){
   render(); window.scrollTo(0,0);
 }
 
+document.addEventListener("click", e=>{
+  const t=e.target.closest?e.target.closest("#sum_ok,#sum_back,#sum_spec"):null; if(!t) return;
+  if(t.id==="sum_ok") return saveRecordCommit();
+  if(t.id==="sum_spec"){ const f=state.form, md=findModel(f.modelName); const rp=num((document.getElementById("sum_rpay")||{}).value), rc=num((document.getElementById("sum_rcnt")||{}).value)||10;
+    if(!md || !(rp>0)) return; md.rPay=rp; md.rCount=rc; saveAll(); rebuildEv(f); saveDraft(); return refreshLive(true); }
+  state.confirmOpen=false; render(); const el=document.getElementById("f_save"); if(el) el.scrollIntoView({block:"center"});
+});
+// 保存前の総括(記録する内容の確認)
+function summaryHtml(){
+  const f=state.form, m=findModel(f.modelName)||{}, rot=rotationsOf(f), rate=rotRateOf(f), b=borderOf(f);
+  const e=exRateOf(f.store), cash=cashOf(f), stock=stockOf(f), win=winOf(f), pay=num(f.payoutBalls), carry=num(f.carry);
+  const leftS=(f.ev||[]).filter(x=>x.k==="hit" && x.t==="s" && x.m!=null && x.l!=null && x.l!=="").reduce((a,x)=>a+num(x.l),0);
+  const got=Math.max(0, win+pay-carry-leftS); // 当たりで得た玉(パチ太郎の回収)
+  const invY=cash+(Math.max(0,stock-leftS)+win)*e, profit=got*e-invY;
+  let ev=null; const bS=num(m.borderStock);
+  if(rot>0 && bS>0){ if(evRuleOf(f.store)==="rate"){ const ri=cash+(stock+win)*e; ev=rot*250*e/bS-ri; }
+    else { const nc=(stock+win)*lendRate(f.store), ri=cash+nc, wb=ri>0?(cash*num(m.borderCash||bS)+nc*bS)/ri:bS; ev=1000*rot/wb-ri; } }
+  const hits=(f.hits||[]).length, estN=Object.values(f.autoEst||{}).filter(x=>x==="theory").length;
+  const tot=(f.hits||[]).reduce((a,h)=>a+num(normHit(h).o),0);
+  const L=(f.rTrack||[]).filter(x=>x.theory!=null&&x.loss!=null), loss=L.reduce((a,x)=>a+x.loss,0), ovN=L.reduce((a,x)=>a+num(x.ov),0);
+  const st=chunkStats(f.chunks), flags=flagsOf({store:f.store,date:f.date,tags:f.tags});
+  const yen=v=>`${v<0?"−":v>0?"+":""}${Math.abs(Math.round(v)).toLocaleString("ja-JP")}円`;
+  const warn=[];
+  if(estN) warn.push(`出玉が推定のままの当たりが${estN}回あります。確変中の当たりなら「通常に戻った」で持ち玉を、単発・チャージならその後に持ち玉を入れると実際の数に直ります。`);
+  if(f.curState&&f.curState!=="normal") warn.push("まだ時短・確変中のままです。「通常に戻った」を押してから記録すると、出玉が正確になります。");
+  if(!f.store) warn.push("店舗が未選択です。");
+  return `<div class="card" id="sumCard" style="border-color:var(--accent)">
+    <h2>記録する前の確認</h2>
+    <div class="small muted" style="margin-top:-6px;margin-bottom:8px">${esc(f.date)}・${esc(f.store||"店舗なし")}${f.dai?` ${esc(f.dai)}番`:""}<br><b style="color:var(--text);font-size:0.95rem">${esc(f.modelName)}</b>${flags.length?` <span style="color:var(--gold)">★${flags.map(esc).join("・")}</span>`:""}</div>
+    <div class="statgrid2">
+      <div><div class="cap">回転率</div><b class="num" style="color:var(--gold)">${rate>0?f1(rate):"−"}</b><span class="small muted">回</span>${b?`<div class="small ${rate-b.value>=0?"pos":"neg"}">ボーダー${f1(b.value)}(${rate-b.value>=0?"+":""}${f1(rate-b.value)})</div>`:""}</div>
+      <div><div class="cap">収支(目安)</div><b class="num ${profit>=0?"pos":"neg"}">${yen(profit)}</b>${ev!=null?`<div class="small muted">期待収支 ${yen(ev)}</div>`:""}</div>
+    </div>
+    ${subHead("回転と投資")}
+    <div class="kv"><span>通常時の総回転数</span><b>${rot}回</b></div>
+    ${st&&(st.btN||st.ovSum)?`<div class="kv"><span>ロスなし換算</span><b>${f1(st.lossMean)}回</b></div>`:""}
+    <div class="kv"><span>現金</span><b>${cash.toLocaleString("ja-JP")}円</b></div>
+    ${stock?`<div class="kv"><span>貯玉で打った玉</span><b>${stock}発</b></div>`:""}
+    ${win?`<div class="kv"><span>持ち玉で打った玉</span><b>${win}発</b></div>`:""}
+    ${carry?`<div class="kv"><span>前の台から持ってきた玉</span><b>${carry}発</b></div>`:""}
+    ${subHead("当たり")}
+    <div class="kv"><span>大当り</span><b>${countOf(f,"hitCount")}回${countOf(f,"renchanCount")?`(連チャン${countOf(f,"renchanCount")})`:""}${countOf(f,"chargeCount")?`・チャージ${countOf(f,"chargeCount")}`:""}</b></div>
+    ${hits?`<div class="kv"><span>出玉の合計</span><b>${tot.toLocaleString("ja-JP")}発${estN?`<small class="muted">(推定${estN}回含む)</small>`:""}</b></div>`:""}
+    ${L.length?`<div class="kv"><span>右の削り(ロス玉)</span><b class="${loss>0?"neg":"pos"}">${loss>0?"−":"+"}${Math.abs(loss)}発${ovN?`<small class="muted">(OV${ovN}個込み)</small>`:""}</b></div>`
+      : hits ? (num(m.rPay)>0
+        ? `<div class="kv"><span>右の削り(ロス玉)</span><b class="muted" style="font-weight:500;font-size:0.72rem">持ち玉か最後に残った玉を入れると出ます</b></div>`
+        : `<div style="border:1px dashed var(--border-strong);border-radius:12px;padding:8px;margin:6px 0">
+            <div class="small" style="margin-bottom:6px">右の削り(ロス玉)を出すには、この機種の1ラウンドの払い出しが必要です。ここで登録できます。</div>
+            <div class="row" style="align-items:flex-end"><label class="field" style="margin:0"><span class="lbl">1ラウンドの払い出し</span><input class="inp" type="number" inputmode="numeric" id="sum_rpay" placeholder="例 150"></label>
+            <label class="field" style="margin:0"><span class="lbl">カウント</span><input class="inp" type="number" inputmode="numeric" id="sum_rcnt" placeholder="10"></label>
+            <button class="btn ghost" id="sum_spec" style="flex:0 0 24%">登録</button></div>
+            <div class="small muted" style="margin-top:4px">例:10カウント×賞球15個なら 150 と 10。</div></div>`) : ""}
+    <div class="kv"><span>最後に残った玉</span><b>${pay}発</b></div>
+    <div class="kv"><span>パチ太郎へ送る回収(当たりで得た玉)</span><b>${got}発</b></div>
+    ${(()=>{ const c=[]; if(f.senbare) c.push(`先バレ${f.senbare}回`); const ov=(f.overs||[]).reduce((a,x)=>a+x,0); if(ov) c.push(`OV${ov}個`); if(st&&st.btSum>0) c.push(`ぶつかり${st.btSum}回`); if(num(f.stRot)>0) c.push(`ステージ経由${f1(num(f.stIn)/num(f.stRot)*100)}%`); if(num(f.hzRot)>0) c.push(`保留切れ${num(f.hzN)}回`);
+      return c.length?subHead("挙動")+`<div class="chips">${c.map(x=>`<span class="chip">${x}</span>`).join("")}</div>`:""; })()}
+    ${warn.map(w=>`<div class="small" style="color:var(--gold);margin-top:8px">⚠ ${w}</div>`).join("")}
+    <div class="small muted" style="margin-top:8px">収支は換金レート(1玉${e}円)で計算した目安です。パチ太郎の収支と同じ計算です。</div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="sum_back" style="flex:0 0 38%">戻って直す</button><button class="btn" id="sum_ok">この内容で記録</button></div>
+  </div>`;
+}
 // 保存した記録の修正(日付・店舗・台番・機種・メモ)
 function recEditorHtml(r){
   return `<div style="border:1px solid rgba(255,201,77,0.4);border-radius:10px;padding:10px;margin-top:8px">
@@ -2161,7 +2368,7 @@ function wire(){
   if(state.tab==="play"){
     bindForm("f_date","date",false); bindForm("f_dai","dai",false); bindForm("f_memo","memo",false);
     ["rotStart","rotEnd","rotations","cash","stock","win","hitCount"].forEach(k=>bindForm("f_"+(k==="hitCount"?"hit":k),k));
-    bindForm("f_payout","payoutBalls");
+    { const el=$("f_payout"); if(el) el.oninput=e=>{ state.form.payoutBalls=e.target.value; rebuildEv(state.form); saveDraft(); refreshLive(true); }; } // 最後に残った玉で、推定の出玉・右の削りを直す
     bindForm("f_lastRot","lastRot"); bindForm("f_payoutTotal","payoutTotal");
     const cy=$("f_carry"); if(cy) cy.oninput=e=>{ state.form.carry=e.target.value; rebuildEv(state.form); saveDraft(); refreshLive(true); };
 
@@ -2176,6 +2383,7 @@ function wire(){
 
     wireChunks();
     $("f_save").onclick=saveRecord;
+
     $("f_reset").onclick=()=>{ state.form=emptyForm(); state.newStore=false; state.msg=""; saveDraft(); render(); };
   }
   if(state.tab==="records"){
