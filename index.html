@@ -295,7 +295,10 @@ const OLD_DEFAULT="heso,yori,michi";
 function nailKeys(modelName){ const m=findModel(modelName);
   if(m && Array.isArray(m.nailKeys) && m.nailKeys.length && !OLD_DEFAULTS.includes(m.nailKeys.join(","))){ const ks=m.nailKeys.filter(k=>NAILS.some(n=>n.k===k)); if(ks.length) return ks; } // 前の初期設定のままなら新しい初期設定に(無くなった項目は外す)
   return DEFAULT_NAILS; }
-function activeNails(modelName){ const ks=nailKeys(modelName); return NAILS.filter(n=>ks.includes(n.k)); }
+// ステージにあたる入賞口の呼び名(フェアスタート機なら「プラススタート」など)。機種ごとに変えられる
+function stgName(modelName){ const m=findModel(modelName); return (m&&String(m.stageName||"").trim())||"ステージ"; }
+function activeNails(modelName){ const ks=nailKeys(modelName), nm=stgName(modelName);
+  return NAILS.filter(n=>ks.includes(n.k)).map(n=>(n.k==="stgin"||n.k==="stage")&&nm!=="ステージ"?Object.assign({},n,{name:nm}):n); }
 function nailScore(nails, keys){ return NAILS.filter(n=>!keys||keys.includes(n.k)).reduce((a,n)=>a+n.w*num(nails&&nails[n.k]),0); }
 function maxScore(keys){ return NAILS.filter(n=>!keys||keys.includes(n.k)).reduce((a,n)=>a+n.w*2,0); }
 const MAX_SCORE = maxScore();
@@ -327,7 +330,7 @@ function obsSummary(f, k){
   if(k==="stgin"){
     if(!(num(f.stRot)>0)) return null;
     const ratio=num(f.stIn)/num(f.stRot), h=stageHist(f.modelName);
-    const t=`ステージから ${num(f.stIn)}回/${num(f.stRot)}回転(${f1(ratio*100)}%)`;
+    const t=`${stgName(f.modelName)}から ${num(f.stIn)}回/${num(f.stRot)}回転(${f1(ratio*100)}%)`;
     if(num(f.stRot)<30) return {text:t+"…30回転を超えると判定", v:null};
     if(!h) return {text:t+"…この機種の記録が2回たまると判定", v:null};
     return {text:`${t}・いつもは${f1(h.ratio*100)}%`, v: h.ratio>0 ? step5(ratio/h.ratio-1, 0.1, 0.3) : null};
@@ -336,7 +339,7 @@ function obsSummary(f, k){
     const st=chunkStats(f.chunks); if(!st || st.units<2) return null;
     const rate=st.mean, h=stageHist(f.modelName);
     if(h && num(f.stRot)>=30){ const non=rate*(1-num(f.stIn)/num(f.stRot));
-      return {text:`ステージ以外の回転率 ${f1(non)}回(いつもは${f1(h.non)}回)`, v:step5(non-h.non, 0.5, 1.5)}; }
+      return {text:`${stgName(f.modelName)}以外の回転率 ${f1(non)}回(いつもは${f1(h.non)}回)`, v:step5(non-h.non, 0.5, 1.5)}; }
     const b=borderOf(f); if(!b) return {text:`回転率 ${f1(rate)}回`, v:null};
     return {text:`回転率 ${f1(rate)}回(ボーダー${f1(b.value)})`, v:step5(rate-b.value, 0.7, 2)};
   }
@@ -624,13 +627,22 @@ function chunkStats(chunks){
   const sd = k>1 ? Math.sqrt(c.reduce((a,x)=>a+x.w*(x.rate-mean)**2,0)/units*k/(k-1)) : null;
   const r1=v=>Math.round(v*10)/10;
   const bc=c.filter(x=>x.bt!=null), btSum=bc.reduce((a,x)=>a+x.bt,0), btUnits=bc.reduce((a,x)=>a+x.w,0), ovSum=c.reduce((a,x)=>a+x.ov,0);
-  return {k, units, sum, mean, btN:bc.length, btSum, btUnits, btPer: btUnits>0 ? btSum/btUnits : null, ovSum, lossMean:(sum+ovSum+btSum)/units, max:r1(Math.max(...rates)), min:r1(Math.min(...rates)), sd, se: sd!=null ? sd/Math.sqrt(units) : null};
+  // 回転率は全画面で「通常時の総回転数 ÷ 投資(千円)」に統一(記録カード・確認画面と同じ数字)。ばらつき(sd/se)は区間から計算
+  let uMean=mean, uLoss=(sum+ovSum+btSum)/units;
+  try{ const f=state.form; if(f && chunks===f.chunks){ const lr=rotRateOf(f); if(lr>0){ uMean=lr; uLoss=lossFreeRate(f); } } }catch(_){}
+  return {k, units, sum, mean:uMean, chunkMean:mean, btN:bc.length, btSum, btUnits, btPer: btUnits>0 ? btSum/btUnits : null, ovSum, lossMean:uLoss, max:r1(Math.max(...rates)), min:r1(Math.min(...rates)), sd, se: sd!=null ? sd/Math.sqrt(units) : null};
 }
 // 標準正規分布の累積確率
 function normCdf(z){ const t=1/(1+0.2316419*Math.abs(z)); const d=0.3989423*Math.exp(-z*z/2);
   const p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274)))); return z>0?1-p:p; }
 
 // 蓄積データから回転率を予測
+// ロスなし換算 = (通常時の総回転数 + オーバー入賞 + ぶつかり)÷ 投資(千円)。回転率と同じ式
+function lossFreeRate(f){
+  const inv=investYen(f), rot=rotationsOf(f); if(!(inv>0)) return 0;
+  let ov=0, bt=0; (f.ev||[]).forEach(e=>{ if(e.k==="k"||e.k==="hit"){ ov+=num(e.ov); bt+=num(e.bt); } });
+  return (rot+ov+bt)/(inv/1000);
+}
 function predict(modelName, nails, excludeId){
   const recs = state.records.filter(r=>r.modelName===modelName && r.rotRate>0 && r.id!==excludeId);
   const n = recs.length;
@@ -668,7 +680,9 @@ function predict(modelName, nails, excludeId){
   const v = parts.reduce((a,p)=>a+p.v,0)/parts.length;
   const range = Math.max(spread, 0.5);
   const conf = (n<3||totK<20) ? "低" : (n<10||totK<100) ? "中" : "高";
-  return {v, range, n, totK, conf, slope, parts, near:near.map(x=>x.r), mean};
+  // 記録が少ない(合計5千円分未満、または合計100回転未満)ときは参考値。判定には使わない
+  const totRot = recs.reduce((a,r)=>a+num(r.rotations),0), weak = totK<5 || totRot<100;
+  return {v, range, n, totK, totRot, conf, slope, parts, near:near.map(x=>x.r), mean, weak};
 }
 
 // ===== 画面 =====
@@ -708,10 +722,14 @@ function alertHtml(f){
     else { level="mid"; title="様子見(まだ材料が少ない)"; }
     detail=`今の回転率 ${f1(st.mean)}回${st.btN||st.ovSum?`・ロスなし${f1(st.lossMean)}回`:""}(ボーダー${f1(b.value)}・${d>=0?"+":""}${f1(d)}) / ボーダー超えの確率 約${Math.round(pr*100)}%`;
   } else {
-    const rr=rotRateOf(f);
-    if(p){ const d=p.v-b.value; level = d>=1?"go":d>=-0.5?"mid":"stop"; title = d>=1?"予測では打てる台":d>=-0.5?"予測はボーダー付近":"予測はボーダー未満";
+    const rr=rotRateOf(f), rot=rotationsOf(f), inv=investYen(f);
+    if(rr>0 && rot>=30 && inv>=1500){ // 実測がたまってきたら実測で判定(区間3つ未満なので目安)
+      const d=rr-b.value; level = d>=1?"go":"mid"; title = d>=1?"実測ではボーダー超え":d>=-0.5?"実測はボーダー付近":"実測はボーダー未満(まだ材料少なめ)";
+      detail=`実測 ${f1(rr)}回(ボーダー${f1(b.value)}・${d>=0?"+":""}${f1(d)}) / ${rot}回転・${f1(inv/1000)}千円分。区間が3つたまると、ボーダー超えの確率で判定します。`; }
+    else if(p && !p.weak){ const d=p.v-b.value; level = d>=1?"go":d>=-0.5?"mid":"stop"; title = d>=1?"予測では打てる台":d>=-0.5?"予測はボーダー付近":"予測はボーダー未満";
       detail=`予測 ${f1(p.v)}回(ボーダー${f1(b.value)}・${d>=0?"+":""}${f1(d)})${rr?` / 今 ${f1(rr)}回`:""}。「千円使った」を3回以上押すと、実際の回り方で判定します。`; }
-    else { level="info"; title="判定の準備中"; detail="「千円使った」を3回以上押すと、ボーダー超えの確率で判定します。"; }
+    else if(p && p.weak){ level="info"; title="判定の準備中"; detail=`参考予測 ${f1(p.v)}回(記録不足のため判定に使いません)。30回転・1.5千円分打つと実測で判定します。`; }
+    else { level="info"; title="判定の準備中"; detail="30回転・1.5千円分打つと実測で、区間が3つたまるとボーダー超えの確率で判定します。"; }
   }
   // 小さな注意
   const notes=[];
@@ -818,6 +836,11 @@ function predBoxHtml(){
       <div class="kv"><span>ボーダー比</span><b class="${diff>=0?"pos":"neg"}">${diff>=0?"+":""}${f1(diff)}回</b></div>
       <div class="small" style="margin-top:4px">${diff>=1?"<span class='pos'>◎ 打てる見込み</span>":diff>=0?"<span class='pos'>○ ボーダー付近〜少しプラス</span>":diff>=-1?"<span class='muted'>△ ボーダー付近</span>":"<span class='neg'>✕ ボーダー未満の見込み</span>"}</div>`;
   }
+  if(p.weak) return `<h2>回転率の予測 <span class="tag">参考値(記録不足)</span></h2>
+    <div class="big" style="opacity:0.6">${f1(p.v)}<small> 回/千円</small></div>
+    <div class="small muted" style="margin-bottom:8px">この機種の記録が少ないので参考値です(${p.n}件・${Math.round(p.totRot)}回転・${f1(p.totK)}千円分)。合計5千円分・100回転たまると予測で判定します。</div>
+    <div class="small">${scoreTxt}</div>
+    ${b?`<div class="kv" style="margin-top:8px"><span>ボーダー(現金/持ち玉)</span><b>${f1(b.cash)} / ${f1(b.stock)}</b></div>`:""}`;
   return `<h2>回転率の予測 <span class="tag gold">信頼度 ${p.conf}</span></h2>
     <div class="big">${f1(p.v)}<small> 回/千円</small></div>
     <div class="small muted" style="margin-bottom:8px">目安 ${f1(Math.max(0,p.v-p.range))}〜${f1(p.v+p.range)} / この機種の記録 ${p.n}件・計${Math.round(p.totK)}千円分(平均 ${f1(p.mean)})</div>
@@ -836,7 +859,7 @@ function chunkCardHtml(){
     judge += `<div class="kv"><span>本当の回転率の目安(95%)</span><b>${f1(Math.max(0,lo))}〜${f1(hi)}</b></div>`;
     if(b){ const pr=normCdf((st.mean-b.value)/st.se);
       judge += `<div class="kv"><span>ボーダー(${f1(b.value)})超えの確率</span><b class="${pr>=0.5?"pos":"neg"}">約${Math.round(pr*100)}%</b></div>`; }
-    if(p){
+    if(p && !p.weak){
       const d=st.mean-p.v, out=Math.abs(d)>1.96*st.se;
       judge += `<div class="small" style="margin-top:4px">${!out?`<span class="muted">予測(${f1(p.v)})との差 ${d>=0?"+":""}${f1(d)} は<b>ムラの範囲内</b>。まだ判断できません。</span>`
         : d>0?`<span class="pos">予測(${f1(p.v)})より<b>明らかに回っています</b>。釘評価が辛めかも。</span>`
@@ -977,7 +1000,7 @@ function rushTrack(f, bl){ bl=bl||{};
       if(grp.length===1){ autoO[grp[0]]=G; }
       else grp.forEach((i,k)=>{ autoO[i]=Math.round(allT&&T>0 ? G*ths[k]/T : G/grp.length); est[i]="split"; });
       const R=grp.reduce((a,i)=>a+num(f.ev[i].rd),0), bs=grp.map(base), allB=bs.every(x=>x!=null);
-      const item={idx:grp[0], n:grp.length, R, G, theory:allB?bs.reduce((a,x)=>a+x,0):null, ov:grp.reduce((a,i)=>a+num(ovFor[i]),0), pb:perBall||15};
+      const item={idx:grp[0], n:grp.length, R, G, theory:allB?bs.reduce((a,x)=>a+x,0):null, ov:grp.reduce((a,i)=>a+num(ovFor[i]),0), pb:perBall||15, p0:lastP, p1:P};
       if(item.theory!=null&&item.theory>0) item.loss=item.theory-G; else item.theory=null;
       list.push(item);
     } else { const g=[]; grp.forEach(i=>{ const t=th(i); if(t!=null && !manual(i)){ autoO[i]=t; est[i]="theory"; g.push(i); } }); if(g.length) estGroups.push(g); }
@@ -1081,9 +1104,10 @@ function rebuildCore(f, rt){
       const toK = !big && st==="normal" && (e.after==="kl"||e.after==="ku"); // チャージから確変
       if(st==="normal" && e.m!=null) secObs(e, last!=null?Math.max(0,e.m-last):0); // 当たりで区間が終わる
       else if(e.sb) senbare+=(e.sb===true?1:num(e.sb));
-      if(e.sbh) sbHits++; // 先バレからの当たり
+      // 先バレ後の大当たり: 「先バレからの当たり」を付けた時、または先バレが鳴った区間がこの大当たりで終わった時(チャージは数えない)
+      if(big && (e.sbh || e.sb===true || num(e.sb)>0)) sbHits++;
       const eo = e.o==null||e.o==="" ? (rt.autoO[idx]!=null ? rt.autoO[idx] : null) : num(e.o); // 出玉が空なら総玉の差から
-      const h={o:eo, l:num(e.l), t:big?"big":"charge", s:st, pm:st==="normal"?(e.t||"c"):null}; // pm: 当たった時の打ち方 if(big) h.r=e.pick; else if(toK) h.r=e.after;
+      const h={o:eo, l:num(e.l), t:big?"big":"charge", s:st, pm:st==="normal"?(e.t||"c"):null}; /* pm: 当たった時の打ち方 */ if(big) h.r=e.pick; else if(toK) h.r=e.after;
       hits.push(h);
       if(st==="normal" && e.m!=null && last!=null){
         // 当たる直前の千円(500円・250発)。残り玉が分かれば使った分の割合、無ければ全部使った扱い
@@ -1110,6 +1134,7 @@ function rebuildCore(f, rt){
   // 単発直後の0からの区間で、何も打っていなければ消す(やめた時の回転数で閉じる場合は残す)
   f.chunks=chunks; f.hits=hits; f.segs=segs; f.curState=st; f.lastReading=last;
   f.rushes=rushes.filter(r=>!r.unknown);
+  if(sbHits>senbare) senbare=sbHits; // 先バレ後の当たりがあるなら、先バレは少なくともその回数鳴っている
   f.holds=holds; f.holdsMax=holdsMax; f.overs=overs; f.senbare=senbare; f.secN=secN; f.sbHits=sbHits; f.stIn=stIn; f.stRot=stRot; f.hzN=hzN; f.hzRot=hzRot;
   f.cardOff=off;
   f.chunkMode=mode; f.ballsLeft = known && (hits.length||carry>0) ? Math.round(tot-used) : null;
@@ -1285,7 +1310,7 @@ function evCardHtml(){
     if(e.k==="mode") return `<div class="small muted" data-evedit="${i}" style="padding:2px 10px;cursor:pointer">${i+1}. ${modeName(e.t)}に切替 ✎</div>${f.editIdx===i?evEditorHtml(e,i):""}`;
     if(e.k==="start"){ lastM=e.m; d=`${e.m}${secTag(e)}${e.be!=null&&e.be!==""?` <small class="muted">持ち玉${num(e.be)}</small>`:""}`; }
     else if(e.k==="k"){ d=`${e.m}${lastM!=null?` <b>+${Math.max(0,e.m-lastM)}回</b>`:""}${secTag(e)}${e.f?` <span class="muted">(${e.t==="c"?Math.round(e.f*1000)+"円で":Math.round(e.f*curBpk())+"発で"})</span>`:""}`; lastM=e.m; }
-    else { d=`${e.m!=null?e.m+(lastM!=null?` <b>+${Math.max(0,e.m-lastM)}回</b>`:""):""}${e.rd?` ${num(e.rd)}R`:""}${e.o!=null&&e.o!==""?` ${num(e.o)}発`:""}${e.l?`(残${num(e.l)})`:""}${secTag(e)}`; if(e.pick!=="charge") lastM = e.pick==="tan"?0:null; else if(e.after) lastM=null; else if(lastM!=null) lastM=0; }
+    else { d=`${e.m!=null?e.m+(lastM!=null?` <b>+${Math.max(0,e.m-lastM)}回</b>`:""):""}${e.rd?` ${num(e.rd)}R`:""}${e.o!=null&&e.o!==""?` ${num(e.o)}発`:""}${e.l?`(残${num(e.l)})`:""}${e.bs!=null&&e.bs!==""?` <small class="muted">持ち玉${num(e.bs)}</small>`:""}${secTag(e)}`; if(e.pick!=="charge") lastM = e.pick==="tan"?0:null; else if(e.after) lastM=null; else if(lastM!=null) lastM=0; }
     const hit=e.k==="hit";
     if(hit && e.m!=null && !wasRush && (e.pick==="tan"||(e.pick==="charge"&&!e.after))) d+=` <span class="muted">→0から</span>`;
     return `<div class="kv" data-evedit="${i}" style="cursor:pointer;background:${hit?"rgba(255,201,77,0.1)":"var(--panel-alt)"};border-radius:8px;padding:5px 10px;${f.editIdx===i?"outline:1px solid var(--gold)":""}"><span>${i+1}. ${e.k==="start"?(wasRush?"通常に戻った":i===0?"打ち始め":e.m===0?"0から再開":"再開"):evKind(e)+(e.after?"→"+(e.after==="ku"?"確変上位":"確変下位"):"")+(e.k==="k"&&e.sk&&e.sk!=="n"?` <small class="muted">${STROKE_NAME[e.sk]}</small>`:"")}</span><span>${d}</span></div>`;
@@ -1308,7 +1333,7 @@ function secEditHtml(e){
   return `<div class="row"><label class="field"><span class="lbl">常にある保留</span>${sel("ee_hc",[["","−"],[0,"0個"],[1,"1個"],[2,"2個"],[3,"3個"],[4,"4個"]],e.hc==null?"":e.hc)}</label>
     <label class="field"><span class="lbl">オーバー入賞</span><input class="inp" type="number" inputmode="numeric" id="ee_ov" value="${e.ov==null?"":e.ov}"></label>
     <label class="field"><span class="lbl">先バレ(回)</span><input class="inp" type="number" inputmode="numeric" id="ee_sb" value="${e.sb?(e.sb===true?1:num(e.sb)):""}"></label></div>
-    <div class="row"><label class="field"><span class="lbl">ステージからの入賞</span><input class="inp" type="number" inputmode="numeric" id="ee_si" value="${e.si==null?"":e.si}"></label>
+    <div class="row"><label class="field"><span class="lbl">${stgName(state.form&&state.form.modelName)}からの入賞</span><input class="inp" type="number" inputmode="numeric" id="ee_si" value="${e.si==null?"":e.si}"></label>
     <label class="field"><span class="lbl">保留が切れた回数</span><input class="inp" type="number" inputmode="numeric" id="ee_hz" value="${e.hz==null?"":e.hz}"></label>
     <label class="field"><span class="lbl">ぶつかり</span><input class="inp" type="number" inputmode="numeric" id="ee_bt" value="${e.bt==null?"":e.bt}"></label></div>
     <div class="small muted" style="margin:-4px 0 8px">数えていない区間は空欄にします。</div>
@@ -1477,11 +1502,11 @@ function secBoxHtml(f, rush){
     <div class="ctrgrid">
       ${ctrTile("secov","オーバー",num(sc.ov))}
       ${ctrTile("secbt","ぶつかり",num(sc.bt))}
-      ${ctrTile("secsi","ステージ",f.siOn?num(sc.si):null)}
+      ${ctrTile("secsi",stgName(f.modelName),f.siOn?num(sc.si):null)}
       ${ctrTile("sechz","保留切れ",f.hzOn?num(sc.hz):null)}
       ${ctrTile("secsb","先バレ",num(sc.sb))}
     </div>
-    <div class="small muted" style="margin-top:4px">マスをタップで＋1、右上の−で1つ戻す。ステージ・保留切れは、最初のタップから数え始めます。</div>
+    <div class="small muted" style="margin-top:4px">マスをタップで＋1、右上の−で1つ戻す。${stgName(f.modelName)}・保留切れは、最初のタップから数え始めます。</div>
   </div>`;
 }
 // 区間を閉じるイベントに、今の区間の記録を付けて空にする
@@ -1499,7 +1524,7 @@ function chunkJudgeHtml(f,st){
   if(st.k>=3 && st.se>0){
     h+=`<div class="kv"><span>本当の回転率の目安(95%)</span><b>${f1(Math.max(0,st.mean-1.96*st.se))}〜${f1(st.mean+1.96*st.se)}</b></div>`;
     if(b){ const pr=normCdf((st.mean-b.value)/st.se); h+=`<div class="kv"><span>ボーダー(${f1(b.value)})超えの確率</span><b class="${pr>=0.5?"pos":"neg"}">約${Math.round(pr*100)}%</b></div>`; }
-    if(p){ const d=st.mean-p.v, out=Math.abs(d)>1.96*st.se;
+    if(p && !p.weak){ const d=st.mean-p.v, out=Math.abs(d)>1.96*st.se;
       h+=`<div class="small" style="margin-top:4px">${!out?`<span class="muted">予測(${f1(p.v)})との差 ${d>=0?"+":""}${f1(d)} はムラの範囲内。</span>`:d>0?`<span class="pos">予測(${f1(p.v)})より明らかに回っています。</span>`:`<span class="neg">予測(${f1(p.v)})より明らかに回っていません。見切りも検討を。</span>`}</div>`; }
   } else h+=`<div class="small muted">「${unitName(f.chunkMode)}使った」が3回以上でムラ判定が出ます。</div>`;
   return h+strokeHtml+`</div>`;
@@ -1803,8 +1828,9 @@ function summaryHtml(){
     ${win?`<div class="kv"><span>持ち玉で打った玉</span><b>${win}発</b></div>`:""}
     ${carry?`<div class="kv"><span>前の台から持ってきた玉</span><b>${carry}発</b></div>`:""}
     ${subHead("当たり")}
-    <div class="kv"><span>大当り</span><b>${countOf(f,"hitCount")}回${countOf(f,"renchanCount")?`(連チャン${countOf(f,"renchanCount")})`:""}${countOf(f,"chargeCount")?`・チャージ${countOf(f,"chargeCount")}`:""}</b></div>
+    <div class="kv"><span>大当り</span><b>${countOf(f,"hitCount")}回${countOf(f,"renchanCount")?`(連チャン${countOf(f,"renchanCount")}・最大${maxRenchanOf(f.ev)||0}連)`:""}${countOf(f,"chargeCount")?`・チャージ${countOf(f,"chargeCount")}`:""}</b></div>
     ${hits?`<div class="kv"><span>出玉の合計</span><b>${tot.toLocaleString("ja-JP")}発${estN?`<small class="muted">(推定${estN}回含む)</small>`:""}</b></div>`:""}
+    ${(f.rTrack||[]).filter(x=>x.p0!=null&&x.p1!=null).map(x=>`<div class="small muted" style="text-align:right;margin-top:-4px">当たった時の持ち玉 ${num(x.p0).toLocaleString("ja-JP")} → 終わった時 ${num(x.p1).toLocaleString("ja-JP")}(+${num(x.G).toLocaleString("ja-JP")})</div>`).join("")}
     ${L.length?`<div class="kv"><span>右の削り(ロス玉)</span><b class="${loss>0?"neg":"pos"}">${loss>0?"−":"+"}${Math.abs(loss)}発${ovN?`<small class="muted">(OV${ovN}個込み)</small>`:""}</b></div>`
       : hits ? (num(m.rPay)>0
         ? `<div class="kv"><span>右の削り(ロス玉)</span><b class="muted" style="font-weight:500;font-size:0.72rem">持ち玉か最後に残った玉を入れると出ます</b></div>`
@@ -1816,10 +1842,10 @@ function summaryHtml(){
             <div class="small muted" style="margin-top:4px">例:10カウント×賞球15個なら 150 と 10。</div></div>`) : ""}
     <div class="kv"><span>最後に残った玉</span><b>${pay}発</b></div>
     <div class="kv"><span>パチ太郎へ送る回収(当たりで得た玉)</span><b>${got}発</b></div>
-    ${(()=>{ const c=[]; if(f.senbare) c.push(`先バレ${f.senbare}回`); const ov=(f.overs||[]).reduce((a,x)=>a+x,0); if(ov) c.push(`OV${ov}個`); if(st&&st.btSum>0) c.push(`ぶつかり${st.btSum}回`); if(num(f.stRot)>0) c.push(`ステージ経由${f1(num(f.stIn)/num(f.stRot)*100)}%`); if(num(f.hzRot)>0) c.push(`保留切れ${num(f.hzN)}回`);
+    ${(()=>{ const c=[]; if(f.senbare) c.push(`先バレ${f.senbare}回`); const ov=(f.overs||[]).reduce((a,x)=>a+x,0); if(ov) c.push(`OV${ov}個`); if(st&&st.btSum>0) c.push(`ぶつかり${st.btSum}回`); if(num(f.stRot)>0) c.push(`${stgName(f.modelName)}経由${f1(num(f.stIn)/num(f.stRot)*100)}%`); if(num(f.hzRot)>0) c.push(`保留切れ${num(f.hzN)}回`);
       return c.length?subHead("挙動")+`<div class="chips">${c.map(x=>`<span class="chip">${x}</span>`).join("")}</div>`:""; })()}
     ${warn.map(w=>`<div class="small" style="color:var(--gold);margin-top:8px">⚠ ${w}</div>`).join("")}
-    <div class="small muted" style="margin-top:8px">収支は換金レート(1玉${e}円)で計算した目安です。パチ太郎の収支と同じ計算です。</div>
+    <div class="small muted" style="margin-top:8px">収支は換金レート(1玉${e}円)で計算した目安です。回転率は「通常時の総回転数 ÷ 投資(千円)」で、実戦画面・記録カードと同じ数字です。パチ太郎では貸し玉数に応じて回転率が補正されるため、回転率・期待収支が少しずれることがあります。</div>
     <div class="row" style="margin-top:12px"><button class="btn ghost" id="sum_back" style="flex:0 0 38%">戻って直す</button><button class="btn" id="sum_ok">この内容で記録</button></div>
   </div>`;
 }
@@ -1873,7 +1899,7 @@ function stripBox(h){ return (h||"").replace(/margin-top:6px;border-top:1px dash
 function subHead(t){ return `<div class="rsub">${t}</div>`; }
 function behavChips(rs){
   const c=[]; const sum=(k)=>rs.reduce((a,r)=>a+num(r[k]),0);
-  const sR=sum("stageRot"); if(sR>0) c.push(`ステージ経由 ${f1(sum("stageIn")/sR*100)}%`);
+  const sR=sum("stageRot"); if(sR>0) c.push(`${stgName(rs[0]&&rs[0].modelName)}経由 ${f1(sum("stageIn")/sR*100)}%`);
   const hR=sum("holdOutRot"); if(hR>0) c.push(`保留切れ 100回転あたり${f1(sum("holdOut")/hR*100)}回`);
   const hk=[].concat(...rs.map(r=>r.holdsKeep||[])); if(hk.length) c.push(`常にある保留 平均${f1(hk.reduce((a,b)=>a+b,0)/hk.length)}個`);
   const ov=rs.filter(r=>(r.overs||[]).length); if(ov.length){ const n=ov.reduce((a,r)=>a+Math.max(num(r.secN),r.overs.length),0); c.push(`オーバー 1区間あたり${f1(ov.reduce((a,r)=>a+r.overs.reduce((x,y)=>x+y,0),0)/n)}個`); }
@@ -1945,11 +1971,11 @@ function renderRecords(){
         <span style="text-align:right;flex:none"><b style="font-size:1.15rem;color:var(--gold)">${r.rotRate>0?f1(r.rotRate):"−"}</b><span class="small muted">回</span> ${diffTag(r.rotRate,b)}<br><span class="small muted">${num(r.rotations)}回転${r.hitCount?`・大当り${r.hitCount}`:""} ${open?"▲":"▼"}</span></span>
       </button>
       ${!open?"":`<div class="rbody">
-        <div class="chips" style="margin-bottom:4px">${r.exported?`<span class="chip ok">送信済</span>`:`<span class="chip">未送信</span>`}${r.predicted!=null?`<span class="chip">予測 ${f1(r.predicted)}回</span>`:""}${b?`<span class="chip">ボーダー ${f1(b)}</span>`:""}${r.stroke&&r.stroke!=="n"?`<span class="chip">ストローク ${STROKE_NAME[r.stroke]}</span>`:""}</div>
+        <div class="chips" style="margin-bottom:4px"><button class="chip ${r.exported?"ok":""}" data-expt="${esc(r.id)}" style="font:inherit;font-size:0.72rem">${r.exported?"✓ 送信済(タップで未送信に)":"未送信(タップで送信済みに)"}</button>${r.predicted!=null?`<span class="chip">予測 ${f1(r.predicted)}回</span>`:""}${b?`<span class="chip">ボーダー ${f1(b)}</span>`:""}${r.stroke&&r.stroke!=="n"?`<span class="chip">ストローク ${STROKE_NAME[r.stroke]}</span>`:""}</div>
         ${r.chunkMax!=null?`<div class="kv"><span>上振れ / 下振れ${r.chunkSd!=null?" / ばらつき":""}</span><b><span class="pos">${r.chunkMax}</span> / <span class="neg">${r.chunkMin}</span>${r.chunkSd!=null?" / ±"+f1(r.chunkSd):""}</b></div>`:""}
         ${r.hitCount?`<div class="kv"><span>大当り</span><b>${r.hitCount}回(連チャン${r.renchanCount||0})${r.chargeCount?`・チャージ${r.chargeCount}`:""}</b></div>`:""}
         ${r.setGuess||r.setPick||(r.hints||[]).length?`<div class="small muted">設定:${r.setPick?"ボーダーは設定"+r.setPick:""}${(r.hints||[]).length?` 演出:${r.hints.map(h=>(h.name?h.name+"→":"")+hintLabel(h.v)).join("・")}`:""}${r.setGuess?` 推測は設定${r.setGuess.best}(${r.setGuess.pct}%・${r.setGuess.n}回転で初当たり${r.setGuess.k}回)`:""}</div>`:""}
-        ${(()=>{ const c=[]; if(num(r.stageRot)>0) c.push(`ステージ経由 ${f1(num(r.stageIn)/num(r.stageRot)*100)}%`); if(num(r.holdOutRot)>0) c.push(`保留切れ ${r.holdOut}回/${r.holdOutRot}回転`);
+        ${(()=>{ const c=[]; if(num(r.stageRot)>0) c.push(`${stgName(r.modelName)}経由 ${f1(num(r.stageIn)/num(r.stageRot)*100)}%`); if(num(r.holdOutRot)>0) c.push(`保留切れ ${r.holdOut}回/${r.holdOutRot}回転`);
           if((r.holdsKeep||[]).length) c.push(`常にある保留 平均${f1(r.holdsKeep.reduce((a,b)=>a+b,0)/r.holdsKeep.length)}個`); if((r.overs||[]).length) c.push(`オーバー ${r.overs.reduce((a,b)=>a+b,0)}個`);
           if(r.bump!=null) c.push(`ぶつかり ${r.bump}回`); if(r.senbare) c.push(`先バレ ${r.senbare}回(当たり${r.sbHits||0})`);
           return c.length?subHead("挙動")+`<div class="chips">${c.map(x=>`<span class="chip">${x}</span>`).join("")}</div>`:""; })()}
@@ -2179,6 +2205,10 @@ document.addEventListener("change", e=>{ if(e.target.id==="mc_rate" && state.mc)
 
 // 記録・傾向タブ: 開く/閉じる・機種の絞り込み
 document.addEventListener("click", e=>{
+  const x=e.target.closest?e.target.closest("[data-expt]"):null; if(!x) return;
+  const r=state.records.find(z=>z.id===x.dataset.expt); if(!r) return; r.exported=!r.exported; saveAll(); const y=window.scrollY; render(); window.scrollTo(0,y);
+});
+document.addEventListener("click", e=>{
   const t=e.target.closest?e.target.closest("[data-mexp],[data-recopen],[data-recfilter],[data-recday],[data-calm]"):null; if(!t) return;
   if(t.dataset.calm!=null){ state.calMonth=t.dataset.calm; state.recDay=""; const y=window.scrollY; render(); window.scrollTo(0,y); return; }
   if(t.dataset.recday!=null){ state.recDay = t.dataset.recday; const y=window.scrollY; render(); window.scrollTo(0,y); return; }
@@ -2210,6 +2240,9 @@ function renderModels(){
       </div>
       <div class="small muted" style="margin:-4px 0 10px">右の削りの計算用(任意)。例:10カウント×賞球15個なら払い出し150・カウント10。</div>
       <label class="field"><span class="lbl">平均出玉(任意)</span><input class="inp" type="number" id="mf_ap" value="${esc(mf.avgPayout)}"></label>
+      <label class="field"><span class="lbl">ステージにあたる入賞口の呼び名</span><input class="inp" id="mf_stg" value="${esc(mf.stageName||"")}" placeholder="ステージ"></label>
+      <div class="chips" style="margin:-4px 0 6px">${["ステージ","プラススタート","ワープ"].map(x=>`<button class="chip" data-mfstg="${x}" style="font:inherit;font-size:0.72rem">${x}</button>`).join("")}</div>
+      <div class="small muted" style="margin-bottom:10px">フェアスタート機は「プラススタート」に。実戦のカウンター・釘の評価・集計の名前が変わり、総回転数のうち何回がそこからの入賞かで良し悪しを見ます。</div>
       <span class="lbl">評価する釘(この機種にある所だけ)</span>
       <div style="display:flex;flex-wrap:wrap;gap:6px 12px;margin-bottom:10px">${NAILS.map(n=>`<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-mnail="${n.k}" ${(Array.isArray(mf.nailKeys)&&mf.nailKeys.length&&!OLD_DEFAULTS.includes(mf.nailKeys.join(","))?mf.nailKeys:DEFAULT_NAILS).includes(n.k)?"checked":""}> ${n.name}</label>`).join("")}</div>
       <label class="small" style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="mf_set" ${mf.settingsOn?"checked":""}> 設定あり(設定1〜6)</label>
@@ -2235,6 +2268,9 @@ function renderModels(){
       </div>
       <div class="small muted" style="margin:-4px 0 10px">右の削りの計算用(任意)。例:10カウント×賞球15個なら払い出し150・カウント10。</div>
       <label class="field"><span class="lbl">平均出玉(任意)</span><input class="inp" type="number" id="mf_ap" value="${esc(mf.avgPayout)}"></label>
+      <label class="field"><span class="lbl">ステージにあたる入賞口の呼び名</span><input class="inp" id="mf_stg" value="${esc(mf.stageName||"")}" placeholder="ステージ"></label>
+      <div class="chips" style="margin:-4px 0 6px">${["ステージ","プラススタート","ワープ"].map(x=>`<button class="chip" data-mfstg="${x}" style="font:inherit;font-size:0.72rem">${x}</button>`).join("")}</div>
+      <div class="small muted" style="margin-bottom:10px">フェアスタート機は「プラススタート」に。実戦のカウンター・釘の評価・集計の名前が変わり、総回転数のうち何回がそこからの入賞かで良し悪しを見ます。</div>
       <span class="lbl">評価する釘(この機種にある所だけ)</span>
       <div style="display:flex;flex-wrap:wrap;gap:6px 12px;margin-bottom:10px">${NAILS.map(n=>`<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-mnail="${n.k}" ${(Array.isArray(mf.nailKeys)&&mf.nailKeys.length&&!OLD_DEFAULTS.includes(mf.nailKeys.join(","))?mf.nailKeys:DEFAULT_NAILS).includes(n.k)?"checked":""}> ${n.name}</label>`).join("")}</div>
       <label class="small" style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="mf_set" ${mf.settingsOn?"checked":""}> 設定あり(設定1〜6)</label>
@@ -2284,25 +2320,51 @@ function renderModels(){
 
 // ===== 連携 =====
 // パチ太郎の「回収」は「当たりで得た玉の合計」。釘ナビの回収(流した玉)から変換して送る
+// 最大連チャン = 1回の連チャンの長さ(初当たりを1と数える「◯連」。振り返り画面の「5連」と同じ)。単発だけなら1、当たりが無ければ0
+function maxRenchanOf(ev){
+  if(!Array.isArray(ev)||!ev.length) return null;
+  let st="normal", cur=0, mx=0;
+  ev.forEach(e=>{
+    if(e.k==="start"){ mx=Math.max(mx,cur); cur=0; st="normal"; return; }
+    if(e.k!=="hit") return;
+    const big=e.pick!=="charge";
+    if(st==="normal"){
+      mx=Math.max(mx,cur); cur=big?1:0;
+      const toK=!big&&(e.after==="kl"||e.after==="ku");
+      if(toK||e.pick==="jitan"||e.pick==="kl"||e.pick==="ku") st="rush";
+    } else if(big) cur++;
+  });
+  return Math.max(mx,cur);
+}
+// パチ太郎へ送る1件分。
+// 連携コード仕様: パチ太郎 2026-12-10 版に合わせた(type:"pachitaro-sessions", v:1 は据え置き)。
+//  数値の項目は必ず数値で出す(文字列・空文字は出さない)。値が無い項目は null か、項目ごと出さない。
+//  stageIn / stageRot / stageLabel はステージ(プラススタート等)を数えた記録にだけ付ける。
 function toPachitaroSession(r){
-  const ls=num(r.leftS); // 当たった時に残った貯玉(使っていない貯玉)
-  return {xid:r.id, date:r.date, store:r.store||"", modelName:r.modelName,
-    cash:r.cash||0, stock:Math.max(0,(r.stock||0)-ls), win:r.win||0, rotations:r.rotations||0,
-    rotStart:r.rotStart, rotEnd:r.rotEnd, payoutBalls:Math.max(0,(r.win||0)+(r.payoutBalls||0)-(r.carry||0)-ls), cashAsStock:false,
-    hitCount:r.hitCount||0, kakuhenCount:r.kakuhenCount||0, renchanCount:r.renchanCount||0,
-    jitanCount:r.jitanCount||0, chargeCount:r.chargeCount||0,
+  const N=v=>{ const x=Number(v); return isFinite(x)?x:0; };
+  const Nn=v=>(v===""||v==null||!isFinite(Number(v)))?null:Number(v);
+  const ls=N(r.leftS); // 当たった時に残った貯玉(使っていない貯玉)
+  // 最大連チャン(初当たりを1と数える「◯連」)。当たりの記録が無い古い記録は 連チャン回数+1(当たりがあれば) で代わりに出す
+  let mr=maxRenchanOf(r.ev);
+  if(mr==null) mr=N(r.hitCount)>0 ? Math.min(N(r.hitCount), N(r.renchanCount)+1) : 0;
+  return {xid:String(r.id), kind:"pachi", date:String(r.date||""), store:String(r.store||""), modelName:String(r.modelName||""),
+    cash:N(r.cash), stock:Math.max(0,N(r.stock)-ls), win:N(r.win), rotations:N(r.rotations),
+    rotStart:Nn(r.rotStart), rotEnd:Nn(r.rotEnd), payoutBalls:Math.max(0,N(r.win)+N(r.payoutBalls)-N(r.carry)-ls), cashAsStock:false,
+    hitCount:N(r.hitCount), kakuhenCount:N(r.kakuhenCount), renchanCount:N(r.renchanCount),
+    jitanCount:N(r.jitanCount), chargeCount:N(r.chargeCount),
+    maxRenchan:N(mr),
     // 挙動の記録(パチ太郎でまとめて見る用)
-    senbare:num(r.senbare), senbareHit:num(r.sbHits),
-    holdAvg:(r.holdsKeep||[]).length ? Math.round(r.holdsKeep.reduce((a,b)=>a+b,0)/r.holdsKeep.length*10)/10 : null, holdN:(r.holdsKeep||[]).length,
-    overCount:(r.overs||[]).reduce((a,b)=>a+num(b),0), sectionN:num(r.secN),
-    ...(num(r.stageRot)>0?{stageIn:num(r.stageIn), stageRot:num(r.stageRot)}:{}),
-    ...(num(r.holdOutRot)>0?{holdOut:num(r.holdOut), holdOutRot:num(r.holdOutRot)}:{}),
-    specialDay:isSpecial(r), dayFlags:flagsOf(r),
-    stroke:STROKE_NAME[r.stroke||"n"]||"普通",
-    // 右の削り(ラウンド数から出した理論の増え − 総玉の差で分かった実際の増え)。測れた当たりだけ
+    senbare:Math.max(N(r.senbare),N(r.sbHits)), senbareHit:Math.min(N(r.sbHits),N(r.hitCount)),
+    holdAvg:(r.holdsKeep||[]).length ? Math.round(r.holdsKeep.reduce((a,b)=>a+N(b),0)/r.holdsKeep.length*10)/10 : null, holdN:(r.holdsKeep||[]).length,
+    overCount:(r.overs||[]).reduce((a,b)=>a+N(b),0), sectionN:N(r.secN),
+    ...(N(r.stageRot)>0?{stageIn:N(r.stageIn), stageRot:N(r.stageRot), stageLabel:stgName(r.modelName)}:{}),
+    ...(N(r.holdOutRot)>0?{holdOut:N(r.holdOut), holdOutRot:N(r.holdOutRot)}:{}),
+    specialDay:!!isSpecial(r), dayFlags:flagsOf(r).map(String),
+    stroke:STROKE_NAME[r.stroke||"n"]||null,
+    // 右の削り(ラウンド消化の玉を除いた理論値 − 実際に増えた玉)。測れた当たりだけ。rushTheory が無い記録には付けない
     ...(()=>{ const L=(r.rTrack||[]).filter(x=>x.theory!=null&&x.loss!=null); if(!L.length) return {};
-      const T=L.reduce((a,x)=>a+x.theory,0), G=L.reduce((a,x)=>a+x.G,0);
-      return {rushN:L.reduce((a,x)=>a+(x.n||1),0), rushRounds:L.reduce((a,x)=>a+num(x.R),0), rushTheory:T, rushActual:G, rushLoss:T-G, rushSpins:num(r.rushRR)||null}; })()};
+      const T=L.reduce((a,x)=>a+N(x.theory),0), G=L.reduce((a,x)=>a+N(x.G),0);
+      return {rushN:L.reduce((a,x)=>a+(N(x.n)||1),0), rushRounds:L.reduce((a,x)=>a+N(x.R),0), rushTheory:T, rushActual:G, rushLoss:T-G, rushSpins:N(r.rushRR)>0?N(r.rushRR):null}; })()};
 }
 function exportTargets(){ return state.records.filter(r=>state.exportAll || !r.exported); }
 function exportCode(){
@@ -2319,6 +2381,9 @@ function renderLink(){
       <div class="row" style="margin-top:8px"><button class="btn" id="l_copy">コピー(${n}件)</button><button class="btn ghost" id="l_mark">送信済みにする</button></div>`
       :`<div class="small muted">送る記録はありません(未送信 0件)。</div>`}
     ${state.linkMsg?`<div class="msg">${esc(state.linkMsg)}</div>`:""}
+    ${(()=>{ const known=new Set(state.stores.map(x=>x.name)); const bad=[...new Set(exportTargets().map(r=>r.store||"").filter(nm=>!known.has(nm)))];
+      return bad.length?`<div class="small" style="color:var(--gold);margin-top:8px">⚠ 店舗登録に無い店舗名の記録があります:${bad.map(x=>`「${esc(x||"(空欄)")}」`).join("")}。パチ太郎は店舗名で貸玉・換金率を探すので、1文字でも違うと4円・千円250玉で計算されます。記録を開いて「修正」で店舗名を直してから送ってください。</div>`:""; })()}
+    <div class="small muted" style="margin-top:8px">同じホールで貸玉が違う遊技(4円と1円など)は「◯◯会館」「◯◯会館 1円」のように別の店舗名で記録し、パチ太郎にも同じ名前で登録してください。</div>
   </div>
   <div class="card"><h2>② パチ太郎の機種・店舗を読み込む</h2>
     <div class="small muted" style="margin-bottom:8px">パチ太郎ホーム最下部の「バックアップコードを表示」でコピーしたコードを貼り付けてください。機種(ボーダー)と店舗(換算レート)だけ取り込みます。同じ名前は上書き更新します。</div>
@@ -2333,12 +2398,29 @@ function renderLink(){
     <button class="btn" id="b_restoreBtn" style="margin-top:8px">${state.restoreStage===1?"本当に上書きして復元":"復元する"}</button>
   </div>`;
 }
-function importFromPachitaro(){
-  let o; try{ o=JSON.parse(state.importText.trim()); }catch(e){ state.linkMsg="コードを読み取れませんでした。全体をコピーできているか確認してください。"; render(); return; }
+// パチ太郎の圧縮バックアップコード「PTB1:」= Base64URL(deflate-raw(JSON))
+async function decodePTB1(text){
+  const m=String(text).replace(/\s+/g,"").match(/PTB1:([A-Za-z0-9_-]+)/); if(!m) return null;
+  let b=m[1].replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4) b+="=";
+  const bin=atob(b), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  if(typeof DecompressionStream==="undefined") throw new Error("nostream");
+  const st=new Blob([u]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return JSON.parse(await new Response(st).text());
+}
+async function importFromPachitaro(){
+  const raw=String(state.importText||"").trim();
+  let o;
+  try{
+    if(/PTB1:/.test(raw)) o=await decodePTB1(raw);
+    else { const j=raw.slice(raw.indexOf("{"), raw.lastIndexOf("}")+1); o=JSON.parse(j||raw); }
+  }catch(e){
+    state.linkMsg = e&&e.message==="nostream" ? "このブラウザは圧縮コード(PTB1)を読めません。ブラウザを最新にするか、パチ太郎でJSON形式のバックアップを出してください。" : "コードを読み取れませんでした。最後まで全部コピーできているか確認してください(圧縮コードは1文字欠けても読めません)。";
+    render(); return;
+  }
   if(!o || !Array.isArray(o.models)){ state.linkMsg="パチ太郎のバックアップコードではないようです。"; render(); return; }
   let mc=0, sc=0;
   o.models.forEach(pm=>{
-    if(!pm||!pm.name) return;
+    if(!pm||!pm.name||pm.kind==="slot") return; // スロットの機種は釘ナビでは使わない
     const data={name:pm.name, borderCash:num(pm.borderCash)||num(pm.borderStock)+1, borderStock:num(pm.borderStock), avgPayout:num(pm.avgPayout)};
     const ex=state.models.find(m=>m.name===pm.name);
     if(ex) Object.assign(ex,data); else state.models.push(Object.assign({id:"m_"+Date.now()+"_"+mc}, data));
@@ -2420,6 +2502,8 @@ function wire(){
       $("mf_ap").oninput=e=>state.mf.avgPayout=e.target.value;
       $("mf_rpay").oninput=e=>state.mf.rPay=e.target.value;
       $("mf_rcnt").oninput=e=>state.mf.rCount=e.target.value;
+      $("mf_stg").oninput=e=>state.mf.stageName=e.target.value;
+      document.querySelectorAll("[data-mfstg]").forEach(b=>b.onclick=()=>{ state.mf.stageName=b.dataset.mfstg==="ステージ"?"":b.dataset.mfstg; $("mf_stg").value=state.mf.stageName; });
       document.querySelectorAll("[data-mnail]").forEach(el=>el.onchange=()=>{ state.mf.nailKeys=[...document.querySelectorAll("[data-mnail]")].filter(x=>x.checked).map(x=>x.dataset.mnail); });
       $("mf_set").onchange=e=>{ state.mf.settingsOn=e.target.checked; if(!state.mf.settings) state.mf.settings=[{},{},{},{},{},{}]; render(); };
       document.querySelectorAll("[data-set]").forEach(el=>el.oninput=e=>{ const i=+el.dataset.set; state.mf.settings=state.mf.settings||[{},{},{},{},{},{}]; state.mf.settings[i]=Object.assign({},state.mf.settings[i],{[el.dataset.k]:e.target.value}); });
@@ -2427,7 +2511,7 @@ function wire(){
       $("mf_cancel").onclick=()=>{ state.mf=null; render(); };
       $("mf_save").onclick=()=>{
         const mf=state.mf, name=(mf.name||"").trim(); if(!name||!num(mf.borderCash)&&!num(mf.borderStock)) return;
-        const bs=num(mf.borderStock)||num(mf.borderCash), data={name, borderStock:bs, borderCash:num(mf.borderCash)||bs+1, avgPayout:num(mf.avgPayout), rPay:num(mf.rPay)||null, rCount:num(mf.rCount)||null,
+        const bs=num(mf.borderStock)||num(mf.borderCash), data={name, borderStock:bs, borderCash:num(mf.borderCash)||bs+1, avgPayout:num(mf.avgPayout), rPay:num(mf.rPay)||null, rCount:num(mf.rCount)||null, stageName:String(mf.stageName||"").trim(),
           nailKeys: Array.isArray(mf.nailKeys)&&mf.nailKeys.length ? mf.nailKeys.slice() : DEFAULT_NAILS.slice(),
           settingsOn:!!mf.settingsOn, settings:(mf.settings||[]).map(r=>({p:r.p===""||r.p==null?null:num(r.p), bc:r.bc===""||r.bc==null?null:num(r.bc), bs:r.bs===""||r.bs==null?null:num(r.bs)}))};
         if(mf.id){ const old=state.models.find(m=>m.id===mf.id); if(old.name!==name) state.records.forEach(r=>{ if(r.modelName===old.name) r.modelName=name; }); Object.assign(old,data); }
@@ -2459,9 +2543,13 @@ function wire(){
     const all=$("l_all"); if(all) all.onchange=e=>{ state.exportAll=e.target.checked; state.linkMsg=""; render(); };
     const code=$("l_code"); if(code) code.onclick=()=>code.select();
     const cp=$("l_copy"); if(cp) cp.onclick=async()=>{
-      const t=exportCode();
-      try{ await navigator.clipboard.writeText(t); state.linkMsg="コピーしました。パチ太郎に貼り付けて取り込んだら「送信済みにする」を押してください。"; }
-      catch(e){ code.select(); try{ document.execCommand("copy"); state.linkMsg="コピーしました。"; }catch(_){ state.linkMsg="自動コピーできませんでした。欄を長押ししてコピーしてください。"; } }
+      const t=exportCode(), ids=new Set(exportTargets().map(r=>r.id)); let ok=false;
+      try{ await navigator.clipboard.writeText(t); ok=true; }
+      catch(e){ const ta=document.getElementById("l_code"); if(ta){ ta.select(); try{ ok=document.execCommand("copy"); }catch(_){} } }
+      if(ok){ // コピーできたら送信済みにする(パチ太郎は同じ記録を上書きするので、送り直しても重複しない)
+        state.records.forEach(r=>{ if(ids.has(r.id)) r.exported=true; }); saveAll();
+        state.linkMsg=`コピーしました(${ids.size}件を送信済みにしました)。パチ太郎の「他アプリから記録を取り込む」に貼り付けてください。`;
+      } else state.linkMsg="自動コピーできませんでした。欄を長押ししてコピーし、取り込んだら「送信済みにする」を押してください。";
       render();
     };
     const mk=$("l_mark"); if(mk) mk.onclick=()=>{ const ids=new Set(exportTargets().map(r=>r.id)); state.records.forEach(r=>{ if(ids.has(r.id)) r.exported=true; }); saveAll(); state.linkMsg=ids.size+"件を送信済みにしました。"; render(); };
@@ -2479,6 +2567,35 @@ function wire(){
     };
   }
 }
+// 2026-12 の不具合で、確変・時短に入った回数が0になっていた記録を、当たりの記録から数え直す(数え直したものは未送信に戻す)
+function recountHits(){
+  let ch=0;
+  state.records.forEach(r=>{
+    if(!Array.isArray(r.ev) || !r.ev.some(e=>e.k==="hit")) return;
+    try{
+      const f={ev:r.ev.map(e=>Object.assign({},e)), modelName:r.modelName, store:r.store, date:r.date, carry:r.carry, payoutBalls:r.payoutBalls, chunks:[], hits:[]};
+      rebuildEv(f); const c=autoCounts(f);
+      if(num(r.kakuhenCount)!==c.kakuhenCount || num(r.jitanCount)!==c.jitanCount){
+        if(num(r.kakuhenCount)===0 && num(r.jitanCount)===0){ r.kakuhenCount=c.kakuhenCount; r.jitanCount=c.jitanCount; r.exported=false; ch++; }
+      }
+    }catch(_){}
+  });
+  if(ch){ lsSet("records", state.records); state.linkMsg=`確変・時短の回数を数え直した記録が${ch}件あります。パチ太郎へ送り直してください。`; }
+}
+try{ recountHits(); }catch(_){}
+// 先バレ後の大当たり(senbareHit)を、保存した当たりの記録から数え直す(増えたものだけ・未送信に戻す)
+function recountSenbare(){
+  let ch=0;
+  state.records.forEach(r=>{
+    if(!Array.isArray(r.ev) || !r.ev.some(e=>e.k==="hit")) return;
+    try{ const f={ev:r.ev.map(e=>Object.assign({},e)), modelName:r.modelName, store:r.store, date:r.date, carry:r.carry, payoutBalls:r.payoutBalls, chunks:[], hits:[]};
+      rebuildEv(f);
+      if(num(f.sbHits)>num(r.sbHits)){ r.sbHits=num(f.sbHits); r.senbare=Math.max(num(r.senbare), num(f.senbare)); r.exported=false; ch++; }
+    }catch(_){}
+  });
+  if(ch){ lsSet("records", state.records); state.linkMsg=(state.linkMsg?state.linkMsg+" ":"")+`先バレ後の当たりを数え直した記録が${ch}件あります。パチ太郎へ送り直してください。`; }
+}
+try{ recountSenbare(); }catch(_){}
 render();
 </script>
 <script>if("serviceWorker" in navigator){ window.addEventListener("load",()=>{ navigator.serviceWorker.register("/sw.js").catch(()=>{}); }); }</script>
