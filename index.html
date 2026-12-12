@@ -236,7 +236,7 @@ let state = {
 function recomputeRates(){
   let ch=0;
   state.records.forEach(r=>{ if(!(r.rotations>0)) return;
-    const inv=num(r.cash)+(num(r.stock)+num(r.win))*ballYen(r.store); if(inv>0){ const nr=r.rotations/(inv/1000); if(Math.abs(nr-(r.rotRate||0))>1e-9){ r.rotRate=nr; ch++; } } });
+    const inv=recCashUsed(r)+(num(r.stock)+num(r.win))*ballYen(r.store); if(inv>0){ const nr=r.rotations/(inv/1000); if(Math.abs(nr-(r.rotRate||0))>1e-9){ r.rotRate=nr; if(leftCashOf(r.hits)>0) r.exported=false; ch++; } } });
   if(ch) lsSet("records", state.records);
 }
 recomputeRates();
@@ -488,7 +488,13 @@ function winOf(f){
   const left=(f.hits||[]).map(normHit).filter(h=>h.pm!=="b").reduce((x,h)=>x+h.l,0); // 持ち玉で当たった時の残り玉は持ち玉そのもの
   return Math.max(0, Math.round(chunkUnits(f,"b")*bpkOf(f.store) - left));
 }
-function investYen(f){ const r=ballYen(f.store); return cashOf(f)+(stockOf(f)+winOf(f))*r; }
+// 現金で打っていて途中で当たった時の残り玉(買ったけれど打っていない玉)。持ち玉・貯玉で当たった時は数えない
+function leftCashOf(hits){ return (hits||[]).reduce((a,x)=>{ if(!x||typeof x!=="object") return a; const pm=x.pm;
+  return (pm==="c" || (pm===undefined && (x.s==null||x.s==="normal"))) ? a+Math.max(0,num(x.l)) : a; },0); }
+// 回転率・期待値に使う現金 = 入れた現金 − 残り玉の分(貸玉レートで円に直す)。収支は入れた現金のまま
+function cashUsedOf(f){ return Math.max(0, cashOf(f) - leftCashOf(f.hits)*lendRate(f.store)); }
+function recCashUsed(r){ return Math.max(0, num(r.cash) - leftCashOf(r.hits)*lendRate(r.store)); }
+function investYen(f){ const r=ballYen(f.store); return cashUsedOf(f)+(stockOf(f)+winOf(f))*r; }
 function rotRateOf(f){ const rot=rotationsOf(f), inv=investYen(f); return (rot>0&&inv>0)? rot/(inv/1000) : null; }
 // 設定付き機種: 想定設定(自動=推測の確率で重み付け)のボーダーを使う
 function modelBorders(f, m){
@@ -507,7 +513,7 @@ function borderOf(f){
   if(evRuleOf(f.store)==="rate"){ // 等価ボーダーを、使った金額(現金+玉×換金レート)1000円あたりに直す
     const v=bs*4/exRateOf(f.store); return {value:v, cash:v, stock:bs, mixed:false, rule:true, label};
   }
-  const cashY=cashOf(f), nonCash=(stockOf(f)+winOf(f))*lendRate(f.store), tot=cashY+nonCash;
+  const cashY=cashUsedOf(f), nonCash=(stockOf(f)+winOf(f))*lendRate(f.store), tot=cashY+nonCash;
   if(tot<=0) return {value:bc, cash:bc, stock:bs, mixed:false, label};
   return {value:(cashY*bc+nonCash*bs)/tot, cash:bc, stock:bs, mixed:true, label};
 }
@@ -1630,7 +1636,8 @@ function liveBoxHtml(){
   const f=state.form, rot=rotationsOf(f), inv=investYen(f), rr=rotRateOf(f);
   if(!rot && !inv) return `<span class="muted">回転数と投資を入れると、実際の回転率が出ます。</span>`;
   const p=f.modelName?predict(f.modelName,f.nails,null):null, b=borderOf(f);
-  const bd=[cashOf(f)?"現金"+cashOf(f).toLocaleString()+"円":"", stockOf(f)?"貯玉"+stockOf(f)+"発":"", winOf(f)?"出玉"+winOf(f)+"発":""].filter(Boolean).join(" + ");
+  const lc=leftCashOf(f.hits);
+  const bd=[cashOf(f)?"現金"+Math.round(cashUsedOf(f)).toLocaleString()+"円"+(lc?`(残り玉${lc}発分を除く)`:""):"", stockOf(f)?"貯玉"+stockOf(f)+"発":"", winOf(f)?"出玉"+winOf(f)+"発":""].filter(Boolean).join(" + ");
   return `<div class="kv"><span>回転数 / 投資</span><b>${rot}回 / ${Math.round(inv).toLocaleString()}円</b></div>
     ${bd?`<div class="kv"><span>投資の内訳</span><b>${bd}</b></div>`:""}
     ${rr?`<div class="kv"><span>実際の回転率</span><b style="color:var(--gold)">${f1(rr)} 回/千円</b></div>`:""}
@@ -1802,8 +1809,9 @@ function summaryHtml(){
   const got=Math.max(0, win+pay-carry-leftS); // 当たりで得た玉(パチ太郎の回収)
   const invY=cash+(Math.max(0,stock-leftS)+win)*e, profit=got*e-invY;
   let ev=null; const bS=num(m.borderStock);
-  if(rot>0 && bS>0){ if(evRuleOf(f.store)==="rate"){ const ri=cash+(stock+win)*e; ev=rot*250*e/bS-ri; }
-    else { const nc=(stock+win)*lendRate(f.store), ri=cash+nc, wb=ri>0?(cash*num(m.borderCash||bS)+nc*bS)/ri:bS; ev=1000*rot/wb-ri; } }
+  const cashU=cashUsedOf(f); // 期待値は打った分の現金で(残り玉の分は除く)
+  if(rot>0 && bS>0){ if(evRuleOf(f.store)==="rate"){ const ri=cashU+(stock+win)*e; ev=rot*250*e/bS-ri; }
+    else { const nc=(stock+win)*lendRate(f.store), ri=cashU+nc, wb=ri>0?(cashU*num(m.borderCash||bS)+nc*bS)/ri:bS; ev=1000*rot/wb-ri; } }
   const hits=(f.hits||[]).length, estN=Object.values(f.autoEst||{}).filter(x=>x==="theory").length;
   const tot=(f.hits||[]).reduce((a,h)=>a+num(normHit(h).o),0);
   const L=(f.rTrack||[]).filter(x=>x.theory!=null&&x.loss!=null), loss=L.reduce((a,x)=>a+x.loss,0), ovN=L.reduce((a,x)=>a+num(x.ov),0);
@@ -1841,7 +1849,10 @@ function summaryHtml(){
             <button class="btn ghost" id="sum_spec" style="flex:0 0 24%">登録</button></div>
             <div class="small muted" style="margin-top:4px">例:10カウント×賞球15個なら 150 と 10。</div></div>`) : ""}
     <div class="kv"><span>最後に残った玉</span><b>${pay}発</b></div>
-    <div class="kv"><span>パチ太郎へ送る回収(当たりで得た玉)</span><b>${got}発</b></div>
+    ${(()=>{ const lc=leftCashOf(f.hits); if(!lc) return `<div class="kv"><span>パチ太郎へ送る回収(当たりで得た玉)</span><b>${got}発</b></div>`;
+      const lcY=Math.min(cash, lc*lendRate(f.store)), lcB=Math.round(lcY/e);
+      return `<div class="kv"><span>パチ太郎へ送る現金 / 回収</span><b>${Math.round(cash-lcY).toLocaleString()}円 / ${Math.max(0,got-lcB)}発</b></div>
+      <div class="small muted" style="margin:-2px 0 4px">現金の途中で当たった残り玉${lc}発は打っていないので、現金から${Math.round(lcY)}円、回収から同じ金額分の${lcB}発を除いて送ります。回転率・期待値は打った分で計算され、収支は実際と同じです。</div>`; })()}
     ${(()=>{ const c=[]; if(f.senbare) c.push(`先バレ${f.senbare}回`); const ov=(f.overs||[]).reduce((a,x)=>a+x,0); if(ov) c.push(`OV${ov}個`); if(st&&st.btSum>0) c.push(`ぶつかり${st.btSum}回`); if(num(f.stRot)>0) c.push(`${stgName(f.modelName)}経由${f1(num(f.stIn)/num(f.stRot)*100)}%`); if(num(f.hzRot)>0) c.push(`保留切れ${num(f.hzN)}回`);
       return c.length?subHead("挙動")+`<div class="chips">${c.map(x=>`<span class="chip">${x}</span>`).join("")}</div>`:""; })()}
     ${warn.map(w=>`<div class="small" style="color:var(--gold);margin-top:8px">⚠ ${w}</div>`).join("")}
@@ -2344,12 +2355,15 @@ function toPachitaroSession(r){
   const N=v=>{ const x=Number(v); return isFinite(x)?x:0; };
   const Nn=v=>(v===""||v==null||!isFinite(Number(v)))?null:Number(v);
   const ls=N(r.leftS); // 当たった時に残った貯玉(使っていない貯玉)
+  // 現金の途中で当たった時の残り玉: 打っていない玉なので、現金から貸玉レート分を引き、回収からは同じ金額分の玉(換金レート)を引く。
+  //  → 回転率・期待値は打った分の現金で計算され、収支(回収×換金レート − 投資)は実際と同じになる
+  const lcY=Math.min(N(r.cash), leftCashOf(r.hits)*lendRate(r.store)), lcB=lcY>0?Math.round(lcY/exRateOf(r.store)):0;
   // 最大連チャン(初当たりを1と数える「◯連」)。当たりの記録が無い古い記録は 連チャン回数+1(当たりがあれば) で代わりに出す
   let mr=maxRenchanOf(r.ev);
   if(mr==null) mr=N(r.hitCount)>0 ? Math.min(N(r.hitCount), N(r.renchanCount)+1) : 0;
   return {xid:String(r.id), kind:"pachi", date:String(r.date||""), store:String(r.store||""), modelName:String(r.modelName||""),
-    cash:N(r.cash), stock:Math.max(0,N(r.stock)-ls), win:N(r.win), rotations:N(r.rotations),
-    rotStart:Nn(r.rotStart), rotEnd:Nn(r.rotEnd), payoutBalls:Math.max(0,N(r.win)+N(r.payoutBalls)-N(r.carry)-ls), cashAsStock:false,
+    cash:Math.round(N(r.cash)-lcY), stock:Math.max(0,N(r.stock)-ls), win:N(r.win), rotations:N(r.rotations),
+    rotStart:Nn(r.rotStart), rotEnd:Nn(r.rotEnd), payoutBalls:Math.max(0,N(r.win)+N(r.payoutBalls)-N(r.carry)-ls-lcB), cashAsStock:false,
     hitCount:N(r.hitCount), kakuhenCount:N(r.kakuhenCount), renchanCount:N(r.renchanCount),
     jitanCount:N(r.jitanCount), chargeCount:N(r.chargeCount),
     maxRenchan:N(mr),
@@ -2481,7 +2495,7 @@ function wire(){
       let changed=false;
       Object.entries(nums).forEach(([k,id])=>{ const nv=num(v(id)); if(num(r[k])!==nv){ r[k]=nv; changed=true; } });
       if(changed){ // 回転率を計算し直し、送り直せるように未送信へ
-        const inv=r.cash+(r.stock+r.win)*ballYen(r.store); r.rotRate = r.rotations>0&&inv>0 ? r.rotations/(inv/1000) : r.rotRate;
+        const inv=recCashUsed(r)+(r.stock+r.win)*ballYen(r.store); r.rotRate = r.rotations>0&&inv>0 ? r.rotations/(inv/1000) : r.rotRate;
         r.exported=false;
       }
       state.recEdit=null; saveAll(); render();
