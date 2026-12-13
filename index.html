@@ -1836,7 +1836,7 @@ function summaryHtml(){
     ${win?`<div class="kv"><span>持ち玉で打った玉</span><b>${win}発</b></div>`:""}
     ${carry?`<div class="kv"><span>前の台から持ってきた玉</span><b>${carry}発</b></div>`:""}
     ${subHead("当たり")}
-    <div class="kv"><span>大当り</span><b>${countOf(f,"hitCount")}回${countOf(f,"renchanCount")?`(連チャン${countOf(f,"renchanCount")}・最大${maxRenchanOf(f.ev)||0}連)`:""}${countOf(f,"chargeCount")?`・チャージ${countOf(f,"chargeCount")}`:""}</b></div>
+    <div class="kv"><span>大当り</span><b>${countOf(f,"hitCount")}回${countOf(f,"renchanCount")?`(連チャン${countOf(f,"renchanCount")}・最大${maxRenchanOf(f.ev)||0})`:""}${countOf(f,"chargeCount")?`・チャージ${countOf(f,"chargeCount")}`:""}</b></div>
     ${hits?`<div class="kv"><span>出玉の合計</span><b>${tot.toLocaleString("ja-JP")}発${estN?`<small class="muted">(推定${estN}回含む)</small>`:""}</b></div>`:""}
     ${(f.rTrack||[]).filter(x=>x.p0!=null&&x.p1!=null).map(x=>`<div class="small muted" style="text-align:right;margin-top:-4px">当たった時の持ち玉 ${num(x.p0).toLocaleString("ja-JP")} → 終わった時 ${num(x.p1).toLocaleString("ja-JP")}(+${num(x.G).toLocaleString("ja-JP")})</div>`).join("")}
     ${L.length?`<div class="kv"><span>右の削り(ロス玉)</span><b class="${loss>0?"neg":"pos"}">${loss>0?"−":"+"}${Math.abs(loss)}発${ovN?`<small class="muted">(OV${ovN}個込み)</small>`:""}</b></div>`
@@ -2331,7 +2331,7 @@ function renderModels(){
 
 // ===== 連携 =====
 // パチ太郎の「回収」は「当たりで得た玉の合計」。釘ナビの回収(流した玉)から変換して送る
-// 最大連チャン = 1回の連チャンの長さ(初当たりを1と数える「◯連」。振り返り画面の「5連」と同じ)。単発だけなら1、当たりが無ければ0
+// 最大連チャン = 1回の初当たりのあとに続いた当たりの数の最大(初当たりは数えない。renchanCount と同じ数え方)。単発だけ・当たり無しなら0
 function maxRenchanOf(ev){
   if(!Array.isArray(ev)||!ev.length) return null;
   let st="normal", cur=0, mx=0;
@@ -2340,7 +2340,7 @@ function maxRenchanOf(ev){
     if(e.k!=="hit") return;
     const big=e.pick!=="charge";
     if(st==="normal"){
-      mx=Math.max(mx,cur); cur=big?1:0;
+      mx=Math.max(mx,cur); cur=0;
       const toK=!big&&(e.after==="kl"||e.after==="ku");
       if(toK||e.pick==="jitan"||e.pick==="kl"||e.pick==="ku") st="rush";
     } else if(big) cur++;
@@ -2358,9 +2358,9 @@ function toPachitaroSession(r){
   // 現金の途中で当たった時の残り玉: 打っていない玉なので、現金から貸玉レート分を引き、回収からは同じ金額分の玉(換金レート)を引く。
   //  → 回転率・期待値は打った分の現金で計算され、収支(回収×換金レート − 投資)は実際と同じになる
   const lcY=Math.min(N(r.cash), leftCashOf(r.hits)*lendRate(r.store)), lcB=lcY>0?Math.round(lcY/exRateOf(r.store)):0;
-  // 最大連チャン(初当たりを1と数える「◯連」)。当たりの記録が無い古い記録は 連チャン回数+1(当たりがあれば) で代わりに出す
+  // 最大連チャン(初当たりは数えない。単発は0)。当たりの記録が無い古い記録は連チャン回数で代わりに出す
   let mr=maxRenchanOf(r.ev);
-  if(mr==null) mr=N(r.hitCount)>0 ? Math.min(N(r.hitCount), N(r.renchanCount)+1) : 0;
+  if(mr==null) mr=N(r.renchanCount);
   return {xid:String(r.id), kind:"pachi", date:String(r.date||""), store:String(r.store||""), modelName:String(r.modelName||""),
     cash:Math.round(N(r.cash)-lcY), stock:Math.max(0,N(r.stock)-ls), win:N(r.win), rotations:N(r.rotations),
     rotStart:Nn(r.rotStart), rotEnd:Nn(r.rotEnd), payoutBalls:Math.max(0,N(r.win)+N(r.payoutBalls)-N(r.carry)-ls-lcB), cashAsStock:false,
@@ -2610,6 +2610,10 @@ function recountSenbare(){
   if(ch){ lsSet("records", state.records); state.linkMsg=(state.linkMsg?state.linkMsg+" ":"")+`先バレ後の当たりを数え直した記録が${ch}件あります。パチ太郎へ送り直してください。`; }
 }
 try{ recountSenbare(); }catch(_){}
+// 最大連チャンの数え方を直した(初当たりを数えない)ので、当たりのある送信済みの記録を一度だけ未送信に戻す
+try{ if(!lsGet("mrFix1",false)){ let ch=0; state.records.forEach(r=>{ if(r.exported && num(r.hitCount)>0){ r.exported=false; ch++; } });
+  if(ch){ lsSet("records", state.records); state.linkMsg=(state.linkMsg?state.linkMsg+" ":"")+`最大連チャンの数え方を直したので、当たりのある記録${ch}件を未送信に戻しました。パチ太郎へ送り直してください。`; }
+  lsSet("mrFix1",true); } }catch(_){}
 render();
 </script>
 <script>if("serviceWorker" in navigator){ window.addEventListener("load",()=>{ navigator.serviceWorker.register("/sw.js").catch(()=>{}); }); }</script>
