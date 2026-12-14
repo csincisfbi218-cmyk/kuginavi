@@ -236,7 +236,7 @@ let state = {
 function recomputeRates(){
   let ch=0;
   state.records.forEach(r=>{ if(!(r.rotations>0)) return;
-    const inv=recCashUsed(r)+(num(r.stock)+num(r.win))*ballYen(r.store); if(inv>0){ const nr=r.rotations/(inv/1000); if(Math.abs(nr-(r.rotRate||0))>1e-9){ r.rotRate=nr; if(leftCashOf(r.hits)>0) r.exported=false; ch++; } } });
+    const inv=recCashUsed(r)+(num(r.stock)+num(r.win))*ballYen(r.store); if(inv>0){ const nr=r.rotations/(inv/1000); if(Math.abs(nr-(r.rotRate||0))>1e-9){ r.rotRate=nr; if(leftCashOf(r)>0) r.exported=false; ch++; } } });
   if(ch) lsSet("records", state.records);
 }
 recomputeRates();
@@ -489,11 +489,34 @@ function winOf(f){
   return Math.max(0, Math.round(chunkUnits(f,"b")*bpkOf(f.store) - left));
 }
 // 現金で打っていて途中で当たった時の残り玉(買ったけれど打っていない玉)。持ち玉・貯玉で当たった時は数えない
-function leftCashOf(hits){ return (hits||[]).reduce((a,x)=>{ if(!x||typeof x!=="object") return a; const pm=x.pm;
+function leftCashOf(x){
+  if(Array.isArray(x)) return leftCashOfHits(x);
+  if(x && Array.isArray(x.ev) && x.ev.some(e=>e&&e.k==="hit")) return leftCashOfEv(x.ev);
+  return leftCashOfHits(x&&x.hits);
+}
+function leftCashOfHits(hits){ return (hits||[]).reduce((a,x)=>{ if(!x||typeof x!=="object") return a; const pm=x.pm;
   return (pm==="c" || (pm===undefined && (x.s==null||x.s==="normal"))) ? a+Math.max(0,num(x.l)) : a; },0); }
-// 回転率・期待値に使う現金 = 入れた現金 − 残り玉の分(貸玉レートで円に直す)。収支は入れた現金のまま
-function cashUsedOf(f){ return Math.max(0, cashOf(f) - leftCashOf(f.hits)*lendRate(f.store)); }
-function recCashUsed(r){ return Math.max(0, num(r.cash) - leftCashOf(r.hits)*lendRate(r.store)); }
+// 実戦の記録から: 通常時に現金で当たった時の残り玉。「残り玉」欄が空なら「当たった時の持ち玉」を残り玉とみなす(現金で打っていたので持ち玉＝買った玉の残り)
+function leftCashOfEv(ev){
+  let st="normal", sum=0;
+  ev.forEach(e=>{
+    if(!e) return;
+    if(e.k==="start"){ st="normal"; return; }
+    if(e.k!=="hit") return;
+    if(st==="normal"){
+      if((e.t||"c")==="c"){
+        const cap=Math.round(num(e.u||1000)/1000*250*1.2); // 入れたお金の分(貸玉が多い店の分も少し見る)まで
+        const v = (e.l!=null&&e.l!=="") ? num(e.l) : (e.bs!=null&&e.bs!=="") ? num(e.bs) : 0;
+        sum+=Math.max(0, Math.min(v, cap));
+      }
+      const big=e.pick!=="charge", toK=!big&&(e.after==="kl"||e.after==="ku");
+      if(toK||e.pick==="jitan"||e.pick==="kl"||e.pick==="ku") st="rush";
+    }
+  });
+  return sum;
+}
+function cashUsedOf(f){ return Math.max(0, cashOf(f) - leftCashOf(f)*lendRate(f.store)); }
+function recCashUsed(r){ return Math.max(0, num(r.cash) - leftCashOf(r)*lendRate(r.store)); }
 function investYen(f){ const r=ballYen(f.store); return cashUsedOf(f)+(stockOf(f)+winOf(f))*r; }
 function rotRateOf(f){ const rot=rotationsOf(f), inv=investYen(f); return (rot>0&&inv>0)? rot/(inv/1000) : null; }
 // 設定付き機種: 想定設定(自動=推測の確率で重み付け)のボーダーを使う
@@ -1252,7 +1275,7 @@ function evCardHtml(){
         <div class="small muted" style="margin:-4px 0 10px">台の表示の数字ではなく、この当たりで増えた分です。機種に「1ラウンドの払い出し」を登録すると、ラウンド数だけで自動計算になります。</div>`:""}
       <div class="row">
         <label class="field" style="flex:0 0 36%"><span class="lbl">ラウンド数${spec?"(必須)":""}</span><input class="inp" type="number" inputmode="numeric" id="ph_rd" placeholder="例 10"></label>
-        ${st==="normal"&&f.pend.m!=null?`<label class="field"><span class="lbl">残り玉・途中で当たったら</span><input class="inp" type="number" inputmode="numeric" id="ph_l" placeholder="例 58"></label>`:""}
+        ${st==="normal"&&(f.pend.t||f.chunkMode||"c")!=="b"?`<label class="field"><span class="lbl">残り玉・途中で当たったら</span><input class="inp" type="number" inputmode="numeric" id="ph_l" placeholder="例 58"></label>`:""}
       </div>
       <label class="field"><span class="lbl">${st==="normal"?"当たった時の持ち玉(計数＋手元)":"今の計数表示(分かる時だけ)"}</span><input class="inp" type="number" inputmode="numeric" id="ph_bs" placeholder="${st==="normal"?(autoP?"空欄で自動:"+autoP:"空欄で自動"):(f.rushLastP!=null?"前回 "+f.rushLastP+"発":"例 2850")}"></label>
       <div class="small muted" style="margin:-4px 0 10px">${st==="normal"
@@ -1636,7 +1659,7 @@ function liveBoxHtml(){
   const f=state.form, rot=rotationsOf(f), inv=investYen(f), rr=rotRateOf(f);
   if(!rot && !inv) return `<span class="muted">回転数と投資を入れると、実際の回転率が出ます。</span>`;
   const p=f.modelName?predict(f.modelName,f.nails,null):null, b=borderOf(f);
-  const lc=leftCashOf(f.hits);
+  const lc=leftCashOf(f);
   const bd=[cashOf(f)?"現金"+Math.round(cashUsedOf(f)).toLocaleString()+"円"+(lc?`(残り玉${lc}発分を除く)`:""):"", stockOf(f)?"貯玉"+stockOf(f)+"発":"", winOf(f)?"出玉"+winOf(f)+"発":""].filter(Boolean).join(" + ");
   return `<div class="kv"><span>回転数 / 投資</span><b>${rot}回 / ${Math.round(inv).toLocaleString()}円</b></div>
     ${bd?`<div class="kv"><span>投資の内訳</span><b>${bd}</b></div>`:""}
@@ -1849,7 +1872,7 @@ function summaryHtml(){
             <button class="btn ghost" id="sum_spec" style="flex:0 0 24%">登録</button></div>
             <div class="small muted" style="margin-top:4px">例:10カウント×賞球15個なら 150 と 10。</div></div>`) : ""}
     <div class="kv"><span>最後に残った玉</span><b>${pay}発</b></div>
-    ${(()=>{ const lc=leftCashOf(f.hits); if(!lc) return `<div class="kv"><span>パチ太郎へ送る回収(当たりで得た玉)</span><b>${got}発</b></div>`;
+    ${(()=>{ const lc=leftCashOf(f); if(!lc) return `<div class="kv"><span>パチ太郎へ送る回収(当たりで得た玉)</span><b>${got}発</b></div>`;
       const lcY=Math.min(cash, lc*lendRate(f.store)), lcB=Math.round(lcY/e);
       return `<div class="kv"><span>パチ太郎へ送る現金 / 回収</span><b>${Math.round(cash-lcY).toLocaleString()}円 / ${Math.max(0,got-lcB)}発</b></div>
       <div class="small muted" style="margin:-2px 0 4px">現金の途中で当たった残り玉${lc}発は打っていないので、現金から${Math.round(lcY)}円、回収から同じ金額分の${lcB}発を除いて送ります。回転率・期待値は打った分で計算され、収支は実際と同じです。</div>`; })()}
@@ -2357,7 +2380,7 @@ function toPachitaroSession(r){
   const ls=N(r.leftS); // 当たった時に残った貯玉(使っていない貯玉)
   // 現金の途中で当たった時の残り玉: 打っていない玉なので、現金から貸玉レート分を引き、回収からは同じ金額分の玉(換金レート)を引く。
   //  → 回転率・期待値は打った分の現金で計算され、収支(回収×換金レート − 投資)は実際と同じになる
-  const lcY=Math.min(N(r.cash), leftCashOf(r.hits)*lendRate(r.store)), lcB=lcY>0?Math.round(lcY/exRateOf(r.store)):0;
+  const lcY=Math.min(N(r.cash), leftCashOf(r)*lendRate(r.store)), lcB=lcY>0?Math.round(lcY/exRateOf(r.store)):0;
   // 最大連チャン(初当たりは数えない。単発は0)。当たりの記録が無い古い記録は連チャン回数で代わりに出す
   let mr=maxRenchanOf(r.ev);
   if(mr==null) mr=N(r.renchanCount);
