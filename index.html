@@ -235,8 +235,10 @@ let state = {
 // 保存済みの記録の回転率を、店の「千円あたりの玉数」で計算し直す(開いた時と店の設定を変えた時)
 function recomputeRates(){
   let ch=0;
+  // 貯玉の残りを実戦の記録から拾い直す(以前は回転数を入れて「残り玉」欄に入れた時だけ数えていた)。大きくなる時だけ直す
+  state.records.forEach(r=>{ if(!Array.isArray(r.ev)||!r.ev.some(e=>e&&e.k==="hit")) return; const v=Math.min(num(r.stock), leftStockOfEv(r.ev)); if(v>num(r.leftS)){ r.leftS=v; r.exported=false; ch++; } });
   state.records.forEach(r=>{ if(!(r.rotations>0)) return;
-    const inv=recCashUsed(r)+(num(r.stock)+num(r.win))*ballYen(r.store); if(inv>0){ const nr=r.rotations/(inv/1000); if(Math.abs(nr-(r.rotRate||0))>1e-9){ r.rotRate=nr; if(leftCashOf(r)>0) r.exported=false; ch++; } } });
+    const inv=recCashUsed(r)+(recStockUsed(r)+num(r.win))*ballYen(r.store); if(inv>0){ const nr=r.rotations/(inv/1000); if(Math.abs(nr-(r.rotRate||0))>1e-9){ r.rotRate=nr; if(leftCashOf(r)>0||num(r.leftS)>0) r.exported=false; ch++; } } });
   if(ch) lsSet("records", state.records);
 }
 recomputeRates();
@@ -497,15 +499,18 @@ function leftCashOf(x){
 function leftCashOfHits(hits){ return (hits||[]).reduce((a,x)=>{ if(!x||typeof x!=="object") return a; const pm=x.pm;
   return (pm==="c" || (pm===undefined && (x.s==null||x.s==="normal"))) ? a+Math.max(0,num(x.l)) : a; },0); }
 // 実戦の記録から: 通常時に現金で当たった時の残り玉。「残り玉」欄が空なら「当たった時の持ち玉」を残り玉とみなす(現金で打っていたので持ち玉＝買った玉の残り)
-function leftCashOfEv(ev){
+function leftCashOfEv(ev){ return leftOfEv(ev,"c"); }
+function leftStockOfEv(ev){ return leftOfEv(ev,"s"); }
+// 当たった時の残り玉(現金 c / 貯玉 s で買った・出した玉のうち打っていない分)
+function leftOfEv(ev, mode){
   let st="normal", sum=0;
   ev.forEach(e=>{
     if(!e) return;
     if(e.k==="start"){ st="normal"; return; }
     if(e.k!=="hit") return;
     if(st==="normal"){
-      if((e.t||"c")==="c"){
-        const cap=Math.round(num(e.u||1000)/1000*250*1.2); // 入れたお金の分(貸玉が多い店の分も少し見る)まで
+      if((e.t||"c")===mode){
+        const cap=mode==="c" ? Math.round(num(e.u||1000)/1000*250*1.2) : Math.round(num(e.u||curBpk())*1.2); // 入れたお金・出した貯玉の分まで
         const v = (e.l!=null&&e.l!=="") ? num(e.l) : (e.bs!=null&&e.bs!=="") ? num(e.bs) : 0;
         sum+=Math.max(0, Math.min(v, cap));
       }
@@ -515,9 +520,16 @@ function leftCashOfEv(ev){
   });
   return sum;
 }
+// 貯玉の残り(当たった時にまだ打っていなかった貯玉)。実戦の記録があればそこから、無ければ当たりの「残り玉」から
+function leftStockOf(f){
+  if(Array.isArray(f.ev) && f.ev.some(e=>e&&e.k==="hit")) return leftStockOfEv(f.ev);
+  return (f.hits||[]).reduce((a,x)=>a+(x&&typeof x==="object"&&x.pm==="s"?Math.max(0,num(x.l)):0),0);
+}
+function stockUsedOf(f){ return Math.max(0, stockOf(f)-leftStockOf(f)); }
 function cashUsedOf(f){ return Math.max(0, cashOf(f) - leftCashOf(f)*lendRate(f.store)); }
+function recStockUsed(r){ return Math.max(0, num(r.stock)-num(r.leftS)); }
 function recCashUsed(r){ return Math.max(0, num(r.cash) - leftCashOf(r)*lendRate(r.store)); }
-function investYen(f){ const r=ballYen(f.store); return cashUsedOf(f)+(stockOf(f)+winOf(f))*r; }
+function investYen(f){ const r=ballYen(f.store); return cashUsedOf(f)+(stockUsedOf(f)+winOf(f))*r; }
 function rotRateOf(f){ const rot=rotationsOf(f), inv=investYen(f); return (rot>0&&inv>0)? rot/(inv/1000) : null; }
 // 設定付き機種: 想定設定(自動=推測の確率で重み付け)のボーダーを使う
 function modelBorders(f, m){
@@ -536,7 +548,7 @@ function borderOf(f){
   if(evRuleOf(f.store)==="rate"){ // 等価ボーダーを、使った金額(現金+玉×換金レート)1000円あたりに直す
     const v=bs*4/exRateOf(f.store); return {value:v, cash:v, stock:bs, mixed:false, rule:true, label};
   }
-  const cashY=cashUsedOf(f), nonCash=(stockOf(f)+winOf(f))*lendRate(f.store), tot=cashY+nonCash;
+  const cashY=cashUsedOf(f), nonCash=(stockUsedOf(f)+winOf(f))*lendRate(f.store), tot=cashY+nonCash;
   if(tot<=0) return {value:bc, cash:bc, stock:bs, mixed:false, label};
   return {value:(cashY*bc+nonCash*bs)/tot, cash:bc, stock:bs, mixed:true, label};
 }
@@ -1796,7 +1808,7 @@ function saveRecordCommit(){
     rotations:rot, rotStart:(f.rotStart===""||f.rotStart==null)?null:num(f.rotStart), rotEnd:(f.rotEnd===""||f.rotEnd==null)?null:num(f.rotEnd),
     carry:num(f.carry), strokes:strokeStats(f.chunks), stroke:f.stroke||"n",
     holdsKeep:(f.holds||[]).slice(), holds:(f.holdsMax||[]).slice(), overs:(f.overs||[]).slice(), tags:(f.tags||[]).slice(), stageIn:num(f.stIn), stageRot:num(f.stRot), holdOut:num(f.hzN), holdOutRot:num(f.hzRot), ...(()=>{ const st=chunkStats(f.chunks); return st&&st.btN ? {bump:st.btSum, bumpUnits:Math.round(st.btUnits*100)/100} : {bump:null, bumpUnits:null}; })(), senbare:f.senbare||0, sbHits:f.sbHits||0, secN:f.secN||0, rushes:(f.rushes||[]).slice(), rTrack:(f.rTrack||[]).map(x=>({R:x.R,G:x.G,n:x.n,theory:x.theory,loss:x.loss,ov:x.ov||0,pb:x.pb||null})), rushRR:(f.ev||[]).filter(e=>e.k==="start"&&e.rr).reduce((a,e)=>a+num(e.rr),0),
-    leftS:(f.ev||[]).filter(e=>e.k==="hit" && e.t==="s" && e.m!=null && e.l!=null && e.l!=="").reduce((a,e)=>a+num(e.l),0),
+    leftS:leftStockOf(f),
     hints:(f.hints||[]).slice(), setPick:num(f.setPick)||0, setGuess:(()=>{ const g=settingGuess(f); return g?{best:g.best, pct:Math.round(g.post[g.best-1]*100), n:g.n, k:g.k}:null; })(),
     firstRots:(f.firstRots||[]).slice(), segs:(f.segs||[]).slice(), payoutTotal:f.payoutTotal===""||f.payoutTotal==null?null:num(f.payoutTotal),
     cash:cashOf(f), stock:stockOf(f), win:winOf(f), payoutBalls:num(f.payoutBalls),
@@ -1828,13 +1840,14 @@ document.addEventListener("click", e=>{
 function summaryHtml(){
   const f=state.form, m=findModel(f.modelName)||{}, rot=rotationsOf(f), rate=rotRateOf(f), b=borderOf(f);
   const e=exRateOf(f.store), cash=cashOf(f), stock=stockOf(f), win=winOf(f), pay=num(f.payoutBalls), carry=num(f.carry);
-  const leftS=(f.ev||[]).filter(x=>x.k==="hit" && x.t==="s" && x.m!=null && x.l!=null && x.l!=="").reduce((a,x)=>a+num(x.l),0);
+  const leftS=leftStockOf(f);
   const got=Math.max(0, win+pay-carry-leftS); // 当たりで得た玉(パチ太郎の回収)
   const invY=cash+(Math.max(0,stock-leftS)+win)*e, profit=got*e-invY;
   let ev=null; const bS=num(m.borderStock);
   const cashU=cashUsedOf(f); // 期待値は打った分の現金で(残り玉の分は除く)
-  if(rot>0 && bS>0){ if(evRuleOf(f.store)==="rate"){ const ri=cashU+(stock+win)*e; ev=rot*250*e/bS-ri; }
-    else { const nc=(stock+win)*lendRate(f.store), ri=cashU+nc, wb=ri>0?(cashU*num(m.borderCash||bS)+nc*bS)/ri:bS; ev=1000*rot/wb-ri; } }
+  const stockU=Math.max(0,stock-leftS);
+  if(rot>0 && bS>0){ if(evRuleOf(f.store)==="rate"){ const ri=cashU+(stockU+win)*e; ev=rot*250*e/bS-ri; }
+    else { const nc=(stockU+win)*lendRate(f.store), ri=cashU+nc, wb=ri>0?(cashU*num(m.borderCash||bS)+nc*bS)/ri:bS; ev=1000*rot/wb-ri; } }
   const hits=(f.hits||[]).length, estN=Object.values(f.autoEst||{}).filter(x=>x==="theory").length;
   const tot=(f.hits||[]).reduce((a,h)=>a+num(normHit(h).o),0);
   const L=(f.rTrack||[]).filter(x=>x.theory!=null&&x.loss!=null), loss=L.reduce((a,x)=>a+x.loss,0), ovN=L.reduce((a,x)=>a+num(x.ov),0);
@@ -2518,7 +2531,7 @@ function wire(){
       let changed=false;
       Object.entries(nums).forEach(([k,id])=>{ const nv=num(v(id)); if(num(r[k])!==nv){ r[k]=nv; changed=true; } });
       if(changed){ // 回転率を計算し直し、送り直せるように未送信へ
-        const inv=recCashUsed(r)+(r.stock+r.win)*ballYen(r.store); r.rotRate = r.rotations>0&&inv>0 ? r.rotations/(inv/1000) : r.rotRate;
+        const inv=recCashUsed(r)+(recStockUsed(r)+r.win)*ballYen(r.store); r.rotRate = r.rotations>0&&inv>0 ? r.rotations/(inv/1000) : r.rotRate;
         r.exported=false;
       }
       state.recEdit=null; saveAll(); render();
