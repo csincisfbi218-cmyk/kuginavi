@@ -1187,10 +1187,12 @@ function rebuildCore(f, rt){
 }
 function secTag(e){ const a=[]; if(e.hc!=null&&e.hc!=="") a.push("保"+e.hc); if(e.hm!=null&&e.hm!=="") a.push("保最大"+e.hm); if(num(e.ov)>0) a.push("OV"+num(e.ov)); if(e.si!=null&&e.si!=="") a.push("ST"+num(e.si)); if(num(e.bt)>0) a.push("ぶつ"+num(e.bt)); if(num(e.hz)>0) a.push("保切れ"+num(e.hz)); if(e.sb) a.push("先バレ"+((e.sb===true?1:num(e.sb))>1?"×"+num(e.sb):"")); if(e.sbh) a.push("先バレ当り"); return a.length?` <small style="color:var(--gold)">${a.join(" ")}</small>`:""; }
 // 確変・時短中の入力のしかた: each=当たるたび / batch=終わってからまとめて
-function rushModeOf(f){ return f.rushMode || lsGet("rushMode","each"); }
+function rushModeOf(f){ return f.rushMode || lsGet("rushMode","batch"); }
+// 確変・時短中は「まとめて(あとで)入力」をふだんの入力にする(一度だけ切り替え。都度入力は「入力方法を変える」から選べる)
+try{ if(!lsGet("rushModeV2",false)){ lsSet("rushMode","batch"); lsSet("rushModeV2",true); } }catch(_){}
 function modeSegHtml(f){
   const md=rushModeOf(f);
-  return `</div><div style="margin-bottom:10px"><span class="lbl">確変・時短中の入力</span><div class="seg">${[["each","当たるたび入力"],["batch","まとめて(終わってから)"]].map(([k,l])=>`<button data-rmode="${k}" class="${md===k?"on":""}" style="font-size:0.76rem">${l}</button>`).join("")}</div></div><div class="row">`;
+  return `</div><details style="margin-bottom:10px" ${md==="each"?"open":""}><summary class="small muted" style="cursor:pointer">入力方法を変える(今: ${md==="each"?"当たるたび入力":"あとでまとめて入力"})</summary><div class="seg" style="margin-top:6px">${[["batch","あとでまとめて"],["each","当たるたび入力"]].map(([k,l])=>`<button data-rmode="${k}" class="${md===k?"on":""}" style="font-size:0.76rem">${l}</button>`).join("")}</div></details><div class="row">`;
 }
 // まとめて入力: 終わった後に、当たりのラウンド数を順番に入れて振り返る
 function roundPresets(f){
@@ -1278,6 +1280,13 @@ function evCardHtml(){
       <div class="small" style="margin-bottom:8px"><b style="color:var(--gold)">当たり${f.pend.m!=null?`(${f.pend.m}回転)`:""}</b> の結果を選んでください</div>
       <div class="seg" style="margin-bottom:10px">${opts.map(([k,n,sub])=>`<button data-ppick="${k}" class="${f.pendPick===k?"on p1":""}" style="line-height:1.2;font-size:0.72rem">${n}<br><small style="font-weight:500;opacity:.75">${sub}</small></button>`).join("")}</div>
       ${st==="normal"?`<div id="ph_after" style="${f.pendPick==="charge"?"":"display:none"}"><span class="lbl">チャージの後</span><div class="seg" style="margin-bottom:10px">${[["","そのまま","0から"],["kl","確変へ","下位"],["ku","確変へ","上位"]].map(([k,n,sub])=>`<button data-pafter="${k}" class="${(f.pendAfter||"")===k?"on p1":""}" style="line-height:1.2;font-size:0.72rem">${n}<br><small style="font-weight:500;opacity:.75">${sub}</small></button>`).join("")}</div></div>`:""}
+      ${(()=>{ const md=findModel(f.modelName)||{}, spec=num(md.rPay)>0;
+        return `<div class="row">
+        <label class="field" style="flex:0 0 40%"><span class="lbl">ラウンド数${spec?"":"(分かれば)"}</span><input class="inp" type="number" inputmode="numeric" id="ph_rd" placeholder="例 10"></label>
+        ${st==="normal"&&(f.pend.m!=null||(f.pend.t||f.chunkMode||"c")!=="b")?`<label class="field"><span class="lbl">残り玉(途中で当たったら)</span><input class="inp" type="number" inputmode="numeric" id="ph_l" placeholder="空欄で0"></label>`:""}
+      </div>`; })()}
+      <button class="btn ${f.pendSbh?"":"ghost"} sm" id="ph_sbh" style="width:100%;margin-bottom:10px;padding:9px 0">${f.pendSbh?"先バレからの当たり ✓":"先バレからの当たりならタップ"}</button>
+      <details style="margin-bottom:10px" ${f.pend.more?"open":""}><summary class="small muted" style="cursor:pointer">細かく入れる(打ち方・出玉・持ち玉。ふだんは不要)</summary><div style="margin-top:8px">
       ${st==="normal"&&f.pend.m!=null?(()=>{ const pm=f.pend.t||f.chunkMode||"c", N=curBpk(), pu=num(f.pend.u)||(pm==="c"?1000:N);
         const units = pm==="c" ? [[1000,"千円"],[500,"500円"]] : pm==="s"||pm==="b" ? [[N,N+"発"]].concat(curPush()<N?[[curPush(),curPush()+"発"]]:[]) : [];
         return `<span class="lbl">当たった時の打ち方</span>
@@ -1289,15 +1298,11 @@ function evCardHtml(){
         return `${!spec?`${(()=>{ const pr=payoutPresets(f); return pr.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">${pr.map(o=>`<button class="btn ghost sm" data-ppo="${o}">${o}発</button>`).join("")}</div>`:""; })()}
         <label class="field"><span class="lbl">増えた玉(この当たりの分だけ・分かれば)</span><input class="inp" type="number" inputmode="numeric" id="ph_o" placeholder="例 1400"></label>
         <div class="small muted" style="margin:-4px 0 10px">台の表示の数字ではなく、この当たりで増えた分です。機種に「1ラウンドの払い出し」を登録すると、ラウンド数だけで自動計算になります。</div>`:""}
-      <div class="row">
-        <label class="field" style="flex:0 0 36%"><span class="lbl">ラウンド数${spec?"(必須)":""}</span><input class="inp" type="number" inputmode="numeric" id="ph_rd" placeholder="例 10"></label>
-        ${st==="normal"&&(f.pend.m!=null||(f.pend.t||f.chunkMode||"c")!=="b")?`<label class="field"><span class="lbl">残り玉・途中で当たったら</span><input class="inp" type="number" inputmode="numeric" id="ph_l" placeholder="例 58"></label>`:""}
-      </div>
       <label class="field"><span class="lbl">${st==="normal"?"当たった時の持ち玉(計数＋手元)":"今の計数表示(分かる時だけ)"}</span><input class="inp" type="number" inputmode="numeric" id="ph_bs" placeholder="${st==="normal"?(autoP?"空欄で自動:"+autoP:"空欄で自動"):(f.rushLastP!=null?"前回 "+f.rushLastP+"発":"例 2850")}"></label>
       <div class="small muted" style="margin:-4px 0 10px">${st==="normal"
         ? "ふだんは空欄でOK。アプリの数がずれている時だけ、台の表示＋手元の玉を入れてください。"
         : "入れると、前回からの差で実際の出玉を出します。入れなくても、通常に戻った時の持ち玉でまとめて直します。"}</div>`; })()}
-      <button class="btn ${f.pendSbh?"":"ghost"} sm" id="ph_sbh" style="width:100%;margin-bottom:10px;padding:9px 0">${f.pendSbh?"先バレからの当たり ✓":"先バレからの当たりならタップ"}</button>
+      </div></details>
       <div class="row"><button class="btn ghost" id="ev_hitcancel" style="flex:0 0 30%">やめる</button><button class="btn" id="ev_hitok">記録する</button></div>
     </div>`;
   } else {
@@ -1607,8 +1612,8 @@ document.addEventListener("click", e=>{
   f.evMsg="";
   if(t.dataset.ppick){ f.pendPick=t.dataset.ppick; saveDraft(); document.querySelectorAll("[data-ppick]").forEach(x=>x.className = x===t ? "on p1" : "");
     const pa=document.getElementById("ph_after"); if(pa) pa.style.display = f.pendPick==="charge" ? "" : "none"; return; }
-  if(t.dataset.pmode && f.pend){ f.pend.t=t.dataset.pmode; f.pend.u=null; saveDraft(); return refreshLive(true); }
-  if(t.dataset.punit && f.pend){ f.pend.u=num(t.dataset.punit); saveDraft(); return refreshLive(true); }
+  if(t.dataset.pmode && f.pend){ f.pend.t=t.dataset.pmode; f.pend.u=null; f.pend.more=true; saveDraft(); return refreshLive(true); }
+  if(t.dataset.punit && f.pend){ f.pend.u=num(t.dataset.punit); f.pend.more=true; saveDraft(); return refreshLive(true); }
   if(t.dataset.pafter!=null){ f.pendAfter=t.dataset.pafter; saveDraft(); document.querySelectorAll("[data-pafter]").forEach(x=>x.className = x===t ? "on p1" : ""); return; }
   if(id==="ev_zero") return evPush({k:"start", m:0});
   if(id==="ev_start" && f.curState!=="normal" && rushModeOf(f)==="batch"){ f.sumOpen=true; f.sumSeq=f.sumSeq||[]; saveDraft(); return refreshLive(true); }
