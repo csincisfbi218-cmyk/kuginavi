@@ -236,7 +236,9 @@ let state = {
 function recomputeRates(){
   let ch=0;
   // 貯玉の残りを実戦の記録から拾い直す(以前は回転数を入れて「残り玉」欄に入れた時だけ数えていた)。大きくなる時だけ直す
-  state.records.forEach(r=>{ if(!Array.isArray(r.ev)||!r.ev.some(e=>e&&e.k==="hit")) return; const v=Math.min(num(r.stock), leftStockOfEv(r.ev)); if(v>num(r.leftS)){ r.leftS=v; r.exported=false; ch++; } });
+  state.records.forEach(r=>{ if(r.stockNet||!Array.isArray(r.ev)||!r.ev.some(e=>e&&e.k==="hit")) return; const v=Math.min(num(r.stock), leftStockOfEv(r.ev)); if(v>num(r.leftS)){ r.leftS=v; r.exported=false; ch++; } });
+  // 貯玉を「打った玉」(残った貯玉を除いた数)に直す。パチ太郎へ送る数は前と同じ
+  state.records.forEach(r=>{ if(r.stockNet) return; r.stock=Math.max(0, num(r.stock)-num(r.leftS)); r.stockNet=true; ch++; });
   state.records.forEach(r=>{ if(!(r.rotations>0)) return;
     const inv=recCashUsed(r)+(recStockUsed(r)+num(r.win))*ballYen(r.store); if(inv>0){ const nr=r.rotations/(inv/1000); if(Math.abs(nr-(r.rotRate||0))>1e-9){ r.rotRate=nr; if(leftCashOf(r)>0||num(r.leftS)>0) r.exported=false; ch++; } } });
   if(ch) lsSet("records", state.records);
@@ -470,7 +472,9 @@ function modeName(t){ return t==="b"?"持ち玉":t==="s"?"貯玉":"現金"; }
 // 貯玉で打った玉: 欄が空なら「貯玉250発/125発使った」と、当たる前に出した貯玉の合計
 function stockOf(f){
   if(f.stock!=="" && f.stock!=null) return num(f.stock);
-  return Math.round((f.chunks||[]).filter(c=>c&&typeof c==="object"&&c.t==="s").reduce((a,c)=>a+(c.hp?num(c.sb||curBpk()):curBpk()*(c.f>0?c.f:1)),0));
+  // 出した貯玉の合計 − 当たった時に残った貯玉(打っていない分)= 実際に打った貯玉
+  const out=(f.chunks||[]).filter(c=>c&&typeof c==="object"&&c.t==="s").reduce((a,c)=>a+(c.hp?num(c.sb||curBpk()):curBpk()*(c.f>0?c.f:1)),0);
+  return Math.max(0, Math.round(out - leftStockOf(f)));
 }
 function cashOf(f){
   if(f.cash!=="" && f.cash!=null) return num(f.cash);
@@ -525,9 +529,9 @@ function leftStockOf(f){
   if(Array.isArray(f.ev) && f.ev.some(e=>e&&e.k==="hit")) return leftStockOfEv(f.ev);
   return (f.hits||[]).reduce((a,x)=>a+(x&&typeof x==="object"&&x.pm==="s"?Math.max(0,num(x.l)):0),0);
 }
-function stockUsedOf(f){ return Math.max(0, stockOf(f)-leftStockOf(f)); }
+function stockUsedOf(f){ return stockOf(f); } // stockOf はもう残りを除いた「打った貯玉」
 function cashUsedOf(f){ return Math.max(0, cashOf(f) - leftCashOf(f)*lendRate(f.store)); }
-function recStockUsed(r){ return Math.max(0, num(r.stock)-num(r.leftS)); }
+function recStockUsed(r){ return r.stockNet ? num(r.stock) : Math.max(0, num(r.stock)-num(r.leftS)); } // stockNet: 貯玉が「打った玉」(残りを除いた数)で入っている記録
 function recCashUsed(r){ return Math.max(0, num(r.cash) - leftCashOf(r)*lendRate(r.store)); }
 function investYen(f){ const r=ballYen(f.store); return cashUsedOf(f)+(stockUsedOf(f)+winOf(f))*r; }
 function rotRateOf(f){ const rot=rotationsOf(f), inv=investYen(f); return (rot>0&&inv>0)? rot/(inv/1000) : null; }
@@ -827,7 +831,7 @@ function renderPlay(){
     <div class="row">${fld("f_payoutTotal","出玉合計(発)","payoutTotal",payoutTotalPh(f))}${fld("f_win","持ち玉で打った玉(発)","win",winOf(f)?"自動 "+winOf(f):"0")}</div>
     <div id="leftNote">${leftNoteHtml(f)}</div>
     <div class="small muted" style="margin:-4px 0 10px">当たりごとに出玉を入れていれば、持ち玉で打った玉は「出玉合計−回収」で自動。入れていない時は、履歴の出玉の合計(チャージ含む)か持ち玉を入れてください。</div>
-    ${fld("f_stock","貯玉で打った玉(発)","stock",stockOf(f)?"自動 "+stockOf(f):"0")}
+    ${fld("f_stock","貯玉で打った玉(発)","stock",stockOf(f)?"自動 "+stockOf(f)+(leftStockOf(f)?`(残り${leftStockOf(f)}発を除く)`:""):"0")}
     <div class="row">${fld("f_hit","大当たり回数","hitCount",autoPh(f,"hitCount"))}${fld("f_kakuhen","確変突入数","kakuhenCount",autoPh(f,"kakuhenCount"))}${fld("f_renchan","連チャン数","renchanCount",autoPh(f,"renchanCount"))}</div>
     <div class="row">${fld("f_jitan","時短(CZ)突入数","jitanCount",autoPh(f,"jitanCount"))}${fld("f_charge","チャージ回数","chargeCount",autoPh(f,"chargeCount"))}</div>
     ${fld("f_rotations","通常時の総回転数(空欄=自動)","rotations",rotPh(f))}
@@ -1287,7 +1291,7 @@ function evCardHtml(){
         <div class="small muted" style="margin:-4px 0 10px">台の表示の数字ではなく、この当たりで増えた分です。機種に「1ラウンドの払い出し」を登録すると、ラウンド数だけで自動計算になります。</div>`:""}
       <div class="row">
         <label class="field" style="flex:0 0 36%"><span class="lbl">ラウンド数${spec?"(必須)":""}</span><input class="inp" type="number" inputmode="numeric" id="ph_rd" placeholder="例 10"></label>
-        ${st==="normal"&&(f.pend.t||f.chunkMode||"c")!=="b"?`<label class="field"><span class="lbl">残り玉・途中で当たったら</span><input class="inp" type="number" inputmode="numeric" id="ph_l" placeholder="例 58"></label>`:""}
+        ${st==="normal"&&(f.pend.m!=null||(f.pend.t||f.chunkMode||"c")!=="b")?`<label class="field"><span class="lbl">残り玉・途中で当たったら</span><input class="inp" type="number" inputmode="numeric" id="ph_l" placeholder="例 58"></label>`:""}
       </div>
       <label class="field"><span class="lbl">${st==="normal"?"当たった時の持ち玉(計数＋手元)":"今の計数表示(分かる時だけ)"}</span><input class="inp" type="number" inputmode="numeric" id="ph_bs" placeholder="${st==="normal"?(autoP?"空欄で自動:"+autoP:"空欄で自動"):(f.rushLastP!=null?"前回 "+f.rushLastP+"発":"例 2850")}"></label>
       <div class="small muted" style="margin:-4px 0 10px">${st==="normal"
@@ -1751,7 +1755,7 @@ function refreshLive(withChunks){
   [["f_kakuhen","kakuhenCount"],["f_renchan","renchanCount"],["f_jitan","jitanCount"],["f_charge","chargeCount"]].forEach(([id,k])=>{ const el=document.getElementById(id); if(el) el.placeholder=autoPh(f,k); });
   const rt=document.getElementById("f_rotations"); if(rt) rt.placeholder=rotPh(f);
   const pt=document.getElementById("f_payoutTotal"); if(pt) pt.placeholder=payoutTotalPh(f);
-  const sk=document.getElementById("f_stock"); if(sk) sk.placeholder=stockOf(f)?"自動 "+stockOf(f):"0";
+  const sk=document.getElementById("f_stock"); if(sk) sk.placeholder=stockOf(f)?"自動 "+stockOf(f)+(leftStockOf(f)?`(残り${leftStockOf(f)}発を除く)`:""):"0";
   const ln=document.getElementById("leftNote"); if(ln) ln.innerHTML=leftNoteHtml(f);
   Object.keys(keep).forEach(id=>{ const el=document.getElementById(id); if(el && !el.value) el.value=keep[id]; });
 }
@@ -1811,7 +1815,7 @@ function saveRecordCommit(){
     leftS:leftStockOf(f),
     hints:(f.hints||[]).slice(), setPick:num(f.setPick)||0, setGuess:(()=>{ const g=settingGuess(f); return g?{best:g.best, pct:Math.round(g.post[g.best-1]*100), n:g.n, k:g.k}:null; })(),
     firstRots:(f.firstRots||[]).slice(), segs:(f.segs||[]).slice(), payoutTotal:f.payoutTotal===""||f.payoutTotal==null?null:num(f.payoutTotal),
-    cash:cashOf(f), stock:stockOf(f), win:winOf(f), payoutBalls:num(f.payoutBalls),
+    cash:cashOf(f), stock:stockOf(f), stockNet:true, win:winOf(f), payoutBalls:num(f.payoutBalls),
     hitCount:countOf(f,"hitCount"), hits:(f.hits||[]).slice(),
     kakuhenCount:countOf(f,"kakuhenCount"), renchanCount:countOf(f,"renchanCount"),
     kakuhenUpper:hitCounts(f).ku, kakuhenLower:hitCounts(f).kl,
@@ -1842,10 +1846,10 @@ function summaryHtml(){
   const e=exRateOf(f.store), cash=cashOf(f), stock=stockOf(f), win=winOf(f), pay=num(f.payoutBalls), carry=num(f.carry);
   const leftS=leftStockOf(f);
   const got=Math.max(0, win+pay-carry-leftS); // 当たりで得た玉(パチ太郎の回収)
-  const invY=cash+(Math.max(0,stock-leftS)+win)*e, profit=got*e-invY;
+  const invY=cash+(stock+win)*e, profit=got*e-invY; // stock は残りを除いた打った貯玉
   let ev=null; const bS=num(m.borderStock);
   const cashU=cashUsedOf(f); // 期待値は打った分の現金で(残り玉の分は除く)
-  const stockU=Math.max(0,stock-leftS);
+  const stockU=stock;
   if(rot>0 && bS>0){ if(evRuleOf(f.store)==="rate"){ const ri=cashU+(stockU+win)*e; ev=rot*250*e/bS-ri; }
     else { const nc=(stockU+win)*lendRate(f.store), ri=cashU+nc, wb=ri>0?(cashU*num(m.borderCash||bS)+nc*bS)/ri:bS; ev=1000*rot/wb-ri; } }
   const hits=(f.hits||[]).length, estN=Object.values(f.autoEst||{}).filter(x=>x==="theory").length;
@@ -2398,7 +2402,7 @@ function toPachitaroSession(r){
   let mr=maxRenchanOf(r.ev);
   if(mr==null) mr=N(r.renchanCount);
   return {xid:String(r.id), kind:"pachi", date:String(r.date||""), store:String(r.store||""), modelName:String(r.modelName||""),
-    cash:Math.round(N(r.cash)-lcY), stock:Math.max(0,N(r.stock)-ls), win:N(r.win), rotations:N(r.rotations),
+    cash:Math.round(N(r.cash)-lcY), stock:r.stockNet?N(r.stock):Math.max(0,N(r.stock)-ls), win:N(r.win), rotations:N(r.rotations),
     rotStart:Nn(r.rotStart), rotEnd:Nn(r.rotEnd), payoutBalls:Math.max(0,N(r.win)+N(r.payoutBalls)-N(r.carry)-ls-lcB), cashAsStock:false,
     hitCount:N(r.hitCount), kakuhenCount:N(r.kakuhenCount), renchanCount:N(r.renchanCount),
     jitanCount:N(r.jitanCount), chargeCount:N(r.chargeCount),
