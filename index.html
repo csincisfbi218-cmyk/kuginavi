@@ -237,6 +237,9 @@ function recomputeRates(){
   let ch=0;
   // 貯玉の残りを実戦の記録から拾い直す(以前は回転数を入れて「残り玉」欄に入れた時だけ数えていた)。大きくなる時だけ直す
   state.records.forEach(r=>{ if(r.stockNet||!Array.isArray(r.ev)||!r.ev.some(e=>e&&e.k==="hit")) return; const v=Math.min(num(r.stock), leftStockOfEv(r.ev)); if(v>num(r.leftS)){ r.leftS=v; r.exported=false; ch++; } });
+  // チャージ・単発のあとに打ち切った貯玉の残り玉は「打った貯玉」に戻す(12/17 修正)
+  state.records.forEach(r=>{ if(!r.stockNet||!Array.isArray(r.ev)||!r.ev.some(e=>e&&e.k==="hit")) return; const v=leftStockOfEv(r.ev), d=num(r.leftS)-v;
+    if(d>0){ r.stock=num(r.stock)+d; r.leftS=v; r.exported=false; ch++; } });
   // 貯玉を「打った玉」(残った貯玉を除いた数)に直す。パチ太郎へ送る数は前と同じ
   state.records.forEach(r=>{ if(r.stockNet) return; r.stock=Math.max(0, num(r.stock)-num(r.leftS)); r.stockNet=true; ch++; });
   state.records.forEach(r=>{ if(!(r.rotations>0)) return;
@@ -399,7 +402,8 @@ function normChunk(x){
   const st=state.form&&state.form.store; o.w = o.t==="c" ? o.f : o.f*bpkOf(st)*ballYen(st)/1000;
   o.rate=o.r/o.w; return o;
 }
-function chunkUnits(f,t){ return (f.chunks||[]).map(normChunk).filter(c=>c.t===t).reduce((a,c)=>a+c.f,0); }
+// lo: その千円・250発のうち、直前の当たり(チャージ・単発)の残り玉で打った玉数(その分は直前の打ち方の玉で、持ち玉は使っていない)
+function chunkUnits(f,t){ const N=bpkOf(f.store); return (f.chunks||[]).map(c=>{ const n=normChunk(c); return {t:n.t, f:n.f, lo:(c&&typeof c==="object"&&c.lo>0)?num(c.lo):0}; }).filter(c=>c.t===t).reduce((a,c)=>a+Math.max(0,c.f-c.lo/N),0); }
 // 当たり: o=出玉, l=当たった時の残り玉(持ち玉に合流)
 // 当たり: t=charge(チャージ/小当り) or big(図柄揃い/大当り)
 //  s=当たった時の状態 normal(通常)/jitan(時短中)/kakuhen(確変中)
@@ -491,7 +495,7 @@ function winOf(f){
   if(f.payoutTotal!==""&&f.payoutTotal!=null&&f.payoutBalls!==""&&f.payoutBalls!=null) return Math.max(0, num(f.payoutTotal)+num(f.carry)-num(f.payoutBalls));
   const a=winAuto(f); if(a!=null) return a;
   // 最後に残った玉数がまだ無い時: 「250発使った」の合計。当たった時の残り玉(現金で買った玉)の分は引く
-  const left=(f.hits||[]).map(normHit).filter(h=>h.pm!=="b").reduce((x,h)=>x+h.l,0); // 持ち玉で当たった時の残り玉は持ち玉そのもの
+  const left=(f.hits||[]).filter(h=>!(h&&typeof h==="object"&&((h.t==="charge"&&!h.r)||h.r==="tan"))).map(normHit).filter(h=>h.pm!=="b").reduce((x,h)=>x+h.l,0); // 持ち玉で当たった時の残り玉は持ち玉そのもの。チャージ・単発のあとは残り玉もそのまま打つので引かない
   return Math.max(0, Math.round(chunkUnits(f,"b")*bpkOf(f.store) - left));
 }
 // 現金で打っていて途中で当たった時の残り玉(買ったけれど打っていない玉)。持ち玉・貯玉で当たった時は数えない
@@ -501,6 +505,7 @@ function leftCashOf(x){
   return leftCashOfHits(x&&x.hits);
 }
 function leftCashOfHits(hits){ return (hits||[]).reduce((a,x)=>{ if(!x||typeof x!=="object") return a; const pm=x.pm;
+  if((x.t==="charge" && !x.r) || x.r==="tan") return a; // チャージ・単発のあとは残り玉も打つ
   return (pm==="c" || (pm===undefined && (x.s==null||x.s==="normal"))) ? a+Math.max(0,num(x.l)) : a; },0); }
 // 実戦の記録から: 通常時に現金で当たった時の残り玉。「残り玉」欄が空なら「当たった時の持ち玉」を残り玉とみなす(現金で打っていたので持ち玉＝買った玉の残り)
 function leftCashOfEv(ev){ return leftOfEv(ev,"c"); }
@@ -513,7 +518,9 @@ function leftOfEv(ev, mode){
     if(e.k==="start"){ st="normal"; return; }
     if(e.k!=="hit") return;
     if(st==="normal"){
-      if((e.t||"c")===mode){
+      // チャージ(確変に行かない)・単発のあとは通常に戻って残り玉もそのまま打つので、打っていない玉には数えない
+      const backN = e.pick==="tan" || (e.pick==="charge" && e.after!=="kl" && e.after!=="ku");
+      if((e.t||"c")===mode && !backN){
         const cap=mode==="c" ? Math.round(num(e.u||1000)/1000*250*1.2) : Math.round(num(e.u||curBpk())*1.2); // 入れたお金・出した貯玉の分まで
         const v = (e.l!=null&&e.l!=="") ? num(e.l) : (e.bs!=null&&e.bs!=="") ? num(e.bs) : 0;
         sum+=Math.max(0, Math.min(v, cap));
@@ -527,7 +534,7 @@ function leftOfEv(ev, mode){
 // 貯玉の残り(当たった時にまだ打っていなかった貯玉)。実戦の記録があればそこから、無ければ当たりの「残り玉」から
 function leftStockOf(f){
   if(Array.isArray(f.ev) && f.ev.some(e=>e&&e.k==="hit")) return leftStockOfEv(f.ev);
-  return (f.hits||[]).reduce((a,x)=>a+(x&&typeof x==="object"&&x.pm==="s"?Math.max(0,num(x.l)):0),0);
+  return (f.hits||[]).reduce((a,x)=>a+(x&&typeof x==="object"&&x.pm==="s"&&!((x.t==="charge"&&!x.r)||x.r==="tan")?Math.max(0,num(x.l)):0),0);
 }
 function stockUsedOf(f){ return stockOf(f); } // stockOf はもう残りを除いた「打った貯玉」
 function cashUsedOf(f){ return Math.max(0, cashOf(f) - leftCashOf(f)*lendRate(f.store)); }
@@ -1065,6 +1072,7 @@ function rushTrack(f, bl){ bl=bl||{};
     const P = e.bs!=null&&e.bs!=="" ? num(e.bs)+off
       : st!=="normal" ? null
       : hm==="b" ? (bl[i]!=null ? bl[i] : null)
+      : (e.pick==="tan" || (!big && !toK)) ? 0 // チャージ・単発のあとは残り玉も通常時にそのまま打つので、持ち玉には入れない
       : (e.l!=null&&e.l!=="" ? num(e.l) : 0);
     if(P!=null) lastKnownP=P;
     if(st==="normal"){ close(null); lastP=P; grp=[i]; } // 単発・チャージも、次に持ち玉が分かった時に実際の数に直す
@@ -1129,6 +1137,7 @@ function rebuildCore(f, rt){
   const secObs=(e,r)=>{ secN++; if(e.si!=null&&e.si!==""){ stIn+=num(e.si); stRot+=num(r); } if(e.hz!=null&&e.hz!==""){ hzN+=num(e.hz); hzRot+=num(r); } if(e.hc!=null&&e.hc!=="") holds.push(num(e.hc)); if(e.hm!=null&&e.hm!=="") holdsMax.push(num(e.hm)); if(e.ov!=null&&e.ov!=="") overs.push(num(e.ov)); senbare+=(e.sb===true?1:num(e.sb)); };
   const carry=num(f.carry); let mode=carry>0?"b":"c", tot=carry, used=0, known=true; // 持ち玉の残り = 出玉(+残り玉)の合計 − 250発×使った回数
   const N=bpkOf(f.store); // 千円あたりの玉数
+  let leftCarry=0; // チャージ・単発のあとの、まだ打っていない残り玉(現金・貯玉で買った玉)
   const useBalls=(t,fr)=>{ if(t==="b"){ used+=N*fr; if(known && tot-used<=0) mode="c"; } }; // 尽きたら現金へ
   (f.ev||[]).forEach((e,idx)=>{
     if(e.k==="mode"){ mode=e.t; return; }
@@ -1142,7 +1151,10 @@ function rebuildCore(f, rt){
       if(last==null){ segs.push({s:e.m, e:null}); last=e.m; return; }
       usedUnits=true;
       const fr = e.f>0 && e.f<1 ? e.f : 1; // 持ち玉の残りが250発未満で使い切った時は、その割合
-      const cr=Math.max(0,e.m-last); chunks.push({r:cr, t:e.t, f:fr, sk:e.sk, ov:e.ov, bt:e.bt}); last=e.m; useBalls(e.t,fr); secObs(e,cr);
+      const cr=Math.max(0,e.m-last); const ck={r:cr, t:e.t, f:fr, sk:e.sk, ov:e.ov, bt:e.bt};
+      // チャージ・単発の残り玉が上皿に残っていれば、持ち玉より先にそれを打った(その分は直前の打ち方=貯玉・現金の玉)
+      let fb=fr; if(e.t==="b" && leftCarry>0){ const lu=Math.min(leftCarry, N*fr); ck.lo=Math.round(lu); fb=Math.max(0, fr-lu/N); leftCarry-=lu; }
+      chunks.push(ck); last=e.m; useBalls(e.t,fb); secObs(e,cr);
     }
     else if(e.k==="hit"){
       const big=e.pick!=="charge";
@@ -1156,15 +1168,25 @@ function rebuildCore(f, rt){
       hits.push(h);
       if(st==="normal" && e.m!=null && last!=null){
         // 当たる直前の千円(500円・250発)。残り玉が分かれば使った分の割合、無ければ全部使った扱い
-        const unitBalls = e.t==="b" || e.t==="s" ? num(e.u||N) : num(e.u||1000)*N/1000; // 千円=N発、500円=N/2発、貯玉は出した玉数
+        let unitBalls = e.t==="b" || e.t==="s" ? num(e.u||N) : num(e.u||1000)*N/1000; // 千円=N発、500円=N/2発、貯玉は出した玉数
+        if(e.t==="b" && known && tot-used>0) unitBalls=Math.min(unitBalls, Math.round(tot-used)); // 持ち玉の残りが1回分より少ない時は、その残りから打った
         if(e.l!=null && e.l!==""){ const usedB=Math.max(1, unitBalls-Math.min(Math.max(num(e.l),0),unitBalls-1)); const fr=usedB/N;
           chunks.push({r:Math.max(0,e.m-last), t:e.t, f:fr, hp:true, sk:e.sk, ov:e.ov, bt:e.bt, yen:e.t==="c"?num(e.u||1000):null, sb:e.t==="s"?unitBalls:null}); useBalls(e.t,fr); }
-        else if(usedUnits && e.m>last){ const fr=unitBalls/N; chunks.push({r:Math.max(0,e.m-last), t:e.t, f:fr, hp:true, ov:e.ov, bt:e.bt, yen:e.t==="c"?num(e.u||1000):null, sb:e.t==="s"?unitBalls:null, nolr:true}); useBalls(e.t,fr); }
+        else if(usedUnits && e.m>last){
+          // 残り玉が空の時: 現金・貯玉は出した分を全部使った扱い。持ち玉は、ここまでの平均回転数から使った玉を見積もる(全部使った扱いだと持ち玉が大きく減ってしまう)
+          let fr=unitBalls/N;
+          if(e.t==="b"){ const full=chunks.filter(c=>!c.hp && c.f===1 && c.r>0); const avg=full.length? full.reduce((a,c)=>a+c.r,0)/full.length : 0;
+            if(avg>0) fr=Math.min(fr, Math.max(0.04, (e.m-last)/avg)); }
+          chunks.push({r:Math.max(0,e.m-last), t:e.t, f:fr, hp:true, ov:e.ov, bt:e.bt, yen:e.t==="c"?num(e.u||1000):null, sb:e.t==="s"?unitBalls:null, nolr:true}); useBalls(e.t,fr); }
         const sg=segs[segs.length-1]; if(sg && sg.e==null) sg.e=e.m;
         if(!big && !toK){ segs.push({s:0, e:null}); last=0; } // チャージでも表示機はリセット → 0から続く
       }
+      // 持ち玉で打っていて「当たった時の持ち玉」を入れた時は、それを今の持ち玉に合わせる
+      if(st==="normal" && e.t==="b" && e.bs!=null && e.bs!==""){ tot=used+num(e.bs)+off; known=true; }
       if(st==="normal") blAt[idx]= known ? Math.max(0,Math.round(tot-used)) : null; // 当たった瞬間の残り持ち玉
-      if(h.o==null) known=false; else tot+=h.o+(st==="normal"&&e.t==="b"?0:h.l); // 持ち玉で当たった時の残り玉は、もう持ち玉に入っている
+      const backN = big ? e.pick==="tan" : !toK; // チャージ・単発: 通常に戻って残り玉もそのまま打つ(持ち玉には入れない)
+      if(h.o==null) known=false; else tot+=h.o+(st==="normal"&&(e.t==="b"||backN)?0:h.l); // 持ち玉で当たった時の残り玉は、もう持ち玉に入っている
+      if(st==="normal" && backN && e.t!=="b") leftCarry+=Math.max(0,h.l); // 残り玉は次に打つ分に回す(持ち玉には入れない)
       mode="b"; // 当たったら持ち玉で打つ
       // 右打ちの区間: 通常時の当たりで始まり、時短・確変中の当たりの出玉を足していく
       if(st==="normal" && (toK || (big && e.pick!=="tan"))) rp={bs:e.bs==null||e.bs===""?null:num(e.bs), o:h.o, unknown:h.o==null, n:1};
@@ -2420,6 +2442,15 @@ function toPachitaroSession(r){
     ...(N(r.holdOutRot)>0?{holdOut:N(r.holdOut), holdOutRot:N(r.holdOutRot)}:{}),
     specialDay:!!isSpecial(r), dayFlags:flagsOf(r).map(String),
     stroke:STROKE_NAME[r.stroke||"n"]||null,
+    // 店舗の設定(パチ太郎で店舗に紐付けて集計する用。2026-12-16 追加)。釘ナビに登録されている店舗だけ付ける
+    ...(()=>{ const st=state.stores.find(x=>x.name===r.store); if(!st) return {};
+      const o={}; if(num(st.push)>0) o.storePush=Math.round(num(st.push));
+      if(num(st.bpk)>0||num(st.lend)>0){ o.storeBallsPer1000=bpkOf(r.store); o.storeLend=Math.round(lendRate(r.store)*100)/100; }
+      if(num(st.exchangeRate)>0) o.storeExchange=num(st.exchangeRate);
+      return o; })(),
+    // 投資のうち現金の割合(0〜1)。貯玉・持ち玉は貸玉料金で円に直して比べる
+    ...(()=>{ const c=Math.max(0,N(r.cash)-lcY), b=(r.stockNet?N(r.stock):Math.max(0,N(r.stock)-ls))+N(r.win), t=c+b*lendRate(r.store);
+      return t>0 ? {cashRatio:Math.round(c/t*1000)/1000} : {}; })(),
     // 右の削り(ラウンド消化の玉を除いた理論値 − 実際に増えた玉)。測れた当たりだけ。rushTheory が無い記録には付けない
     ...(()=>{ const L=(r.rTrack||[]).filter(x=>x.theory!=null&&x.loss!=null); if(!L.length) return {};
       const T=L.reduce((a,x)=>a+N(x.theory),0), G=L.reduce((a,x)=>a+N(x.G),0);
@@ -2661,6 +2692,5 @@ try{ if(!lsGet("mrFix1",false)){ let ch=0; state.records.forEach(r=>{ if(r.expor
   lsSet("mrFix1",true); } }catch(_){}
 render();
 </script>
-<script>if("serviceWorker" in navigator){ window.addEventListener("load",()=>{ navigator.serviceWorker.register("/sw.js").catch(()=>{}); }); }</script>
 </body>
 </html>
